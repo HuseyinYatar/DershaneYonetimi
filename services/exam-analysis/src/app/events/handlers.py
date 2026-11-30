@@ -7,9 +7,13 @@ SNS keeps no order, so an event may arrive before or after a newer one:
     only class_id. A later UserUpdated always wins over the name and number in this event.
   - StudentRemovedFromClassroom clears class_id only if it is still that classroom, so a late removal
     from the old classroom cannot clear the new one.
+
+OmrResultReady (optical reading service) queues an import job for the scanned sheet. An event the exam
+cannot accept is skipped with a warning and a metric: delivering it again would give the same answer.
 """
 
 from collections.abc import Callable
+from datetime import datetime
 from typing import Any
 
 import structlog
@@ -20,13 +24,18 @@ from sqlalchemy.orm import Session
 from app.events.payloads import (
     CONSUMED_EVENTS,
     EventEnvelope,
+    OmrResultReady,
     StudentAddedToClassroom,
     StudentRemovedFromClassroom,
     UserUpdated,
 )
-from app.models import StudentReplica
+from app.models import MockExam, StudentReplica
 from app.models.base import utcnow
-from app.observability.metrics import REPLICA_EVENTS_IGNORED
+from app.models.enums import ImportSource
+from app.observability.metrics import OMR_RESULTS_IGNORED, REPLICA_EVENTS_IGNORED
+from app.repositories import catalog as catalog_repo
+from app.repositories import imports as imports_repo
+from app.services import import_job_service
 
 logger = structlog.get_logger(__name__)
 
@@ -34,11 +43,13 @@ STUDENT_ROLE = "STUDENT"
 
 
 class EventHandlers:
-    def __init__(self) -> None:
+    def __init__(self, omr_optical_format_code: str = "omr-canonical-v1") -> None:
+        self._omr_optical_format_code = omr_optical_format_code
         self._routes: dict[str, Callable[[Session, Any], None]] = {
             "UserUpdated": self._user_updated,
             "StudentAddedToClassroom": self._student_added,
             "StudentRemovedFromClassroom": self._student_removed,
+            "OmrResultReady": self._omr_result_ready,
         }
 
     def handles(self, event_type: str) -> bool:
@@ -148,3 +159,62 @@ class EventHandlers:
             student_id=str(event.student_id),
             classroom_id=str(event.classroom_id),
         )
+
+    def _omr_result_ready(self, session: Session, event: OmrResultReady) -> None:
+        """Queues an OMR import job for the scanned sheet, or skips the event with its reason.
+
+        The job is committed with the processed_event row by the consumer. Matching the line to a
+        student is the worker's job (by the student number on the sheet), as for the reader's file.
+        """
+        exam = session.get(MockExam, event.mock_exam_id)
+        reason = self._omr_rejection(session, exam, event)
+        if reason is not None:
+            OMR_RESULTS_IGNORED.labels(reason=reason).inc()
+            logger.warning(
+                "omr_result.ignored",
+                mock_exam_id=str(event.mock_exam_id),
+                student_id=str(event.student_id),
+                result_file_id=str(event.result_file_id),
+                reason=reason,
+            )
+            return
+        assert exam is not None  # _omr_rejection returns exam_not_found otherwise
+        # Raises if the format is missing (catalog not seeded): the event stays in the queue.
+        optical_format = catalog_repo.get_optical_format_by_code(session, self._omr_optical_format_code)
+        import_job_service.create_job(
+            session,
+            exam=exam,
+            optical_format_id=optical_format.id,
+            file_id=event.result_file_id,
+            source=ImportSource.OMR,
+            source_ref=None,
+            requested_by=event.student_id,
+        )
+
+    @staticmethod
+    def _omr_rejection(session: Session, exam: MockExam | None, event: OmrResultReady) -> str | None:
+        if exam is None:
+            return "exam_not_found"
+        reason = EventHandlers._exam_rejection(exam, event.scanned_at)
+        if reason is not None:
+            return reason
+        student = session.get(StudentReplica, event.student_id)
+        # An unknown student is let through: the worker matches by the number on the sheet and keeps
+        # a line it cannot match as an unmatched row for the admin.
+        if student is not None and student.branch_id != exam.branch_id:
+            return "branch_mismatch"
+        if imports_repo.job_exists_for_file(session, event.result_file_id):
+            # The optical reading service published the same file twice under different event ids.
+            return "already_queued"
+        return None
+
+    @staticmethod
+    def _exam_rejection(exam: MockExam, scanned_at: datetime) -> str | None:
+        if exam.status not in import_job_service.IMPORTABLE_STATUSES:
+            # DRAFT (no answer key) or PUBLISHED: the exam takes no more sheets.
+            return "exam_not_importable"
+        if exam.scan_deadline is None:
+            return "not_scannable"
+        if scanned_at > exam.scan_deadline:
+            return "deadline_passed"
+        return None

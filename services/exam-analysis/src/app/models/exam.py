@@ -17,6 +17,11 @@ from app.models.base import Base, enum_column, utcnow
 from app.models.enums import ExamStatus, ScoringSource
 
 
+def new_exam_code() -> str:
+    """Code given to an exam the admin created without one, e.g. 3F9A1C07."""
+    return uuid.uuid4().hex[:8].upper()
+
+
 class MockExam(Base):
     __tablename__ = "mock_exam"
 
@@ -33,8 +38,16 @@ class MockExam(Base):
     scoring_source: Mapped[ScoringSource] = mapped_column(enum_column(ScoringSource, "scoring_source"))
     created_by: Mapped[uuid.UUID]
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    # Printed on the answer sheet; the optical reading service compares it with the exam the student
+    # picked. Unique within a branch, stored in upper case.
+    code: Mapped[str] = mapped_column(String(32), default=new_exam_code)
+    # Last moment a student may scan the answer sheet with the phone. Empty: scanning is closed.
+    scan_deadline: Mapped[datetime | None]
 
-    __table_args__ = (Index("ix_mock_exam_branch_date", "branch_id", "exam_date"),)
+    __table_args__ = (
+        Index("ix_mock_exam_branch_date", "branch_id", "exam_date"),
+        UniqueConstraint("branch_id", "code"),
+    )
 
 
 class AnswerKeyItem(Base):

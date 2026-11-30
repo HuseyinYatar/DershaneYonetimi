@@ -76,6 +76,20 @@ class StudentRemovedFromClassroom(ApiModel):
     end_date: date
 
 
+class OmrResultReady(ApiModel):
+    """The optical reading service read a sheet a student scanned with the phone (one sheet per event).
+
+    The result line (omr-canonical-v1) is stored in the file service as OMR_RESULT under
+    result_file_id; the worker downloads it with the exam-analysis-service account.
+    """
+
+    mock_exam_id: uuid.UUID
+    student_id: uuid.UUID
+    result_file_id: uuid.UUID
+    # When the student scanned the sheet; compared with the exam's scan deadline.
+    scanned_at: datetime
+
+
 PUBLISHED_EVENTS: dict[str, type[ApiModel]] = {
     "ExamResultsPublished": ExamResultsPublished,
     "StudentResultAdded": StudentResultAdded,
@@ -84,4 +98,5 @@ CONSUMED_EVENTS: dict[str, type[ApiModel]] = {
     "UserUpdated": UserUpdated,
     "StudentAddedToClassroom": StudentAddedToClassroom,
     "StudentRemovedFromClassroom": StudentRemovedFromClassroom,
+    "OmrResultReady": OmrResultReady,
 }

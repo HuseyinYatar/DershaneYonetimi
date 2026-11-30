@@ -21,6 +21,9 @@ class ImportJobRead(ApiModel):
     created_at: datetime
     started_at: datetime | None
     finished_at: datetime | None
+    # Failed tries to fetch the file; a QUEUED job with next_attempt_at waits for its next try.
+    attempts: int
+    next_attempt_at: datetime | None
 
 
 class UnmatchedRowRead(ApiModel):

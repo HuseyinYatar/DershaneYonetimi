@@ -2,6 +2,7 @@
 
 import time
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import timedelta
 
@@ -10,14 +11,15 @@ from fastapi.encoders import jsonable_encoder
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.cache import ResultCache
-from app.errors import BusinessRuleError, ConflictError, DomainError
+from app.errors import BusinessRuleError, ConflictError, DependencyUnavailableError, DomainError
 from app.models.base import utcnow
-from app.models.enums import ExamStatus, JobStatus
+from app.models.enums import ExamStatus, ImportSource, JobStatus
 from app.observability.metrics import (
     IMPORT_JOB_DURATION,
     IMPORT_JOB_QUEUE_WAIT,
     IMPORT_JOBS,
     IMPORT_JOBS_REQUEUED,
+    IMPORT_JOBS_RETRIED,
     IMPORT_ROWS,
 )
 from app.repositories import catalog as catalog_repo
@@ -31,7 +33,10 @@ from app.scoring.row_matching import classify_rows
 from app.services import result_writer, scoring_service
 from app.services.import_job_service import IMPORTABLE_STATUSES
 from app.services.sheet_scoring import score_sheets
-from app.storage.file_storage import FileStorage
+from app.storage.file_storage import FileReader
+
+# Wait before the 2nd, 3rd, 4th and 5th try of a job whose file could not be fetched.
+DEFAULT_RETRY_DELAYS_SECONDS = (60, 300, 900, 3600)
 
 logger = structlog.get_logger(__name__)
 
@@ -63,10 +68,22 @@ class ImportSummary:
 class ImportProcessor:
     """Worker steps: take the next queued job, process it, and requeue jobs of crashed workers."""
 
-    def __init__( self, session_factory: sessionmaker[Session], storage: FileStorage, cache: ResultCache ) -> None:
+    def __init__(
+        self,
+        session_factory: sessionmaker[Session],
+        storage: FileReader,
+        cache: ResultCache,
+        *,
+        omr_reader: FileReader | None = None,
+        retry_delays_seconds: Sequence[int] = DEFAULT_RETRY_DELAYS_SECONDS,
+    ) -> None:
         self._session_factory = session_factory
+        # storage: files admins uploaded (FILE_UPLOAD). omr_reader: the file service (OMR); None when
+        # FILE_SERVICE_URL is not set.
         self._storage = storage
+        self._omr_reader = omr_reader
         self._cache = cache
+        self._retry_delays = list(retry_delays_seconds)
 
     def process_next(self) -> bool:
         """Claims and processes the oldest queued job; returns False when the queue is empty."""
@@ -132,8 +149,12 @@ class ImportProcessor:
         ):
             try:
                 with self._session_factory() as session:
-                    summary = run_import(session, self._storage, claimed.job_id)
+                    summary = run_import(session, self._readers(), claimed.job_id)
                     session.commit()
+            except DependencyUnavailableError as exc:
+                # The file service, Keycloak or S3 did not answer: nothing is wrong with the job itself.
+                self._retry_or_fail(claimed.job_id, exc)
+                return
             except DomainError as exc:
                 self._mark_failed(claimed.job_id, exc.message)
                 logger.warning(
@@ -174,6 +195,50 @@ class ImportProcessor:
                 duration_seconds=round(duration, 3),
             )
 
+    def _readers(self) -> dict[ImportSource, FileReader]:
+        readers: dict[ImportSource, FileReader] = {ImportSource.FILE_UPLOAD: self._storage}
+        if self._omr_reader is not None:
+            readers[ImportSource.OMR] = self._omr_reader
+        return readers
+
+    def _retry_or_fail(self, job_id: uuid.UUID, exc: DependencyUnavailableError) -> None:
+        """Puts the job back in the queue after a delay; after the last delay it fails.
+
+        attempts counts the failed tries. With four delays a job is tried five times. A job waiting
+        for its next try does not hold up the jobs behind it (claim_next_job skips it).
+        """
+        with self._session_factory() as session:
+            job = imports_repo.get_import_job(session, job_id)
+            job.attempts += 1
+            job.started_at = None
+            if job.attempts <= len(self._retry_delays):
+                delay = self._retry_delays[job.attempts - 1]
+                job.status = JobStatus.QUEUED
+                job.next_attempt_at = utcnow() + timedelta(seconds=delay)
+                outcome = "retry_scheduled"
+            else:
+                job.status = JobStatus.FAILED
+                job.error_message = exc.message
+                job.finished_at = utcnow()
+                job.next_attempt_at = None
+                delay = None
+                outcome = "failed"
+            attempts = job.attempts
+            session.commit()
+        logger.warning(
+            "import_job.fetch_failed",
+            code=exc.code,
+            reason=exc.message,
+            context=jsonable_encoder(exc.context),
+            attempts=attempts,
+            outcome=outcome,
+            retry_in_seconds=delay,
+        )
+        if outcome == "failed":
+            IMPORT_JOBS.labels(status=JobStatus.FAILED.value).inc()
+        else:
+            IMPORT_JOBS_RETRIED.inc()
+
     def _mark_failed(self, job_id: uuid.UUID, message: str) -> None:
         """Marks a job FAILED in a separate transaction, so the status survives the rolled-back import."""
         with self._session_factory() as session:
@@ -184,10 +249,11 @@ class ImportProcessor:
             session.commit()
 
 
-def run_import(session: Session, storage: FileStorage, job_id: uuid.UUID) -> ImportSummary:
+def run_import(session: Session, readers: dict[ImportSource, FileReader], job_id: uuid.UUID) -> ImportSummary:
     """Processes one optical file end to end.
 
-    Parses the lines, matches student numbers, grades the matched rows, writes results and unmatched
+    Reads the file from the reader of the job's source (FILE_UPLOAD: this service's bucket, OMR: the
+    file service). Parses the lines, matches student numbers, grades the matched rows, writes results and unmatched
     rows, recomputes statistics, scores and ranks, then marks the job COMPLETED and the exam
     PROCESSED. Raises a domain error when the file cannot be processed. Does not commit.
     """
@@ -214,7 +280,15 @@ def run_import(session: Session, storage: FileStorage, job_id: uuid.UUID) -> Imp
             format_questions=definition.question_count,
         )
 
-    content = storage.get(job.file_id)
+    reader = readers.get(job.source)
+    if reader is None:
+        # Retried like an unreachable file service: setting FILE_SERVICE_URL fixes it without a new job.
+        raise DependencyUnavailableError(
+            "FILE_SERVICE_NOT_CONFIGURED",
+            "FILE_SERVICE_URL is not set; OMR results cannot be read",
+            source=job.source.value,
+        )
+    content = reader.get(job.file_id)
     try:
         lines = decode_lines(content, definition.encoding)
     except UnicodeDecodeError as exc:

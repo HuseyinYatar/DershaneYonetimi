@@ -4,10 +4,17 @@ from typing import Annotated
 from fastapi import APIRouter, File, Form, Query, UploadFile, status
 
 from app.api.dependencies import CacheDep, SessionDep, SettingsDep, StorageDep
-from app.auth.dependencies import AdminUser, StaffUser
+from app.auth.dependencies import AdminUser, AnyUser, StaffUser
 from app.models import AnswerKeyItem, ExamSubjectStatistic, ImportJob, MockExam
 from app.models.enums import ExamStatus
-from app.schemas.exams import AnswerKeyItemRead, AnswerKeyReplace, MockExamCreate, MockExamRead
+from app.schemas.exams import (
+    AnswerKeyItemRead,
+    AnswerKeyReplace,
+    MockExamCreate,
+    MockExamRead,
+    MockExamUpdate,
+    ScannableExamRead,
+)
 from app.schemas.imports import ImportJobRead
 from app.schemas.results import ExamResultRow, NationalStatisticsUpdate, StatisticRead, TopicAnalysisItem
 from app.services import (
@@ -36,9 +43,26 @@ def list_mock_exams(
     return mock_exam_service.list_mock_exams(session, user, branch_id, exam_status)
 
 
+# Defined before /{mock_exam_id}, otherwise "scannable" would be read as an exam id.
+@router.get("/scannable", response_model=list[ScannableExamRead])
+def list_scannable_exams(
+    session: SessionDep,
+    user: AnyUser,
+    branch_id: Annotated[uuid.UUID | None, Query(alias="branchId")] = None,
+) -> list[MockExam]:
+    return mock_exam_service.list_scannable(session, user, branch_id)
+
+
 @router.get("/{mock_exam_id}", response_model=MockExamRead)
 def get_mock_exam(mock_exam_id: uuid.UUID, session: SessionDep, user: StaffUser) -> MockExam:
     return mock_exam_service.get_for_staff(session, user, mock_exam_id)
+
+
+@router.patch("/{mock_exam_id}", response_model=MockExamRead)
+def update_mock_exam(
+    mock_exam_id: uuid.UUID, request: MockExamUpdate, session: SessionDep, user: AdminUser
+) -> MockExam:
+    return mock_exam_service.update_mock_exam(session, user, mock_exam_id, request)
 
 
 @router.put("/{mock_exam_id}/answer-key", response_model=list[AnswerKeyItemRead])

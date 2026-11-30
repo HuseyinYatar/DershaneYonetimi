@@ -47,6 +47,13 @@ def get_optical_format(session: Session, optical_format_id: uuid.UUID) -> Optica
     return optical_format
 
 
+def get_optical_format_by_code(session: Session, code: str) -> OpticalFormat:
+    optical_format = session.scalar(select(OpticalFormat).where(OpticalFormat.code == code))
+    if optical_format is None:
+        raise NotFoundError("OPTICAL_FORMAT_NOT_FOUND", "Optical format not found", optical_format_code=code)
+    return optical_format
+
+
 def optional_test_subject_ids(session: Session, exam_type: ExamType) -> list[set[uuid.UUID]]:
     """Subject ids per optional test of the exam type (ExamType.optional_tests); empty when every
     subject is compulsory."""

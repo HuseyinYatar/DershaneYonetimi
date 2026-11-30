@@ -15,7 +15,7 @@ from app.storage.file_storage import FileStorage
 
 logger = structlog.get_logger(__name__)
 
-IMPORTABLE_STATUSES = {ExamStatus.KEY_READY, ExamStatus.PROCESSED}
+IMPORTABLE_STATUSES = mock_exam_service.IMPORTABLE_STATUSES
 
 
 def ensure_importable(exam: MockExam) -> None:
@@ -43,8 +43,8 @@ def upload_and_create_job(
 ) -> ImportJob:
     """Stores an uploaded optical file and queues an import job for the worker.
 
-    Checks branch access, exam status, the optical format and the file size first. Temporary upload
-    path until the file service exists; OMR imports call create_job directly.
+    Checks branch access, exam status, the optical format and the file size first. Used for the
+    reader device's file; phone scans arrive as OmrResultReady events (app.events.handlers).
     """
     exam = mock_exam_service.get_for_staff(session, user, mock_exam_id)
     ensure_importable(exam)
@@ -61,7 +61,7 @@ def upload_and_create_job(
     file_id = uuid.uuid4()
     storage.put(file_id, content, content_type)
     logger.info("import_job.file_stored", file_id=str(file_id), size=len(content), mock_exam_id=str(exam.id))
-    return create_job(
+    job = create_job(
         session,
         exam=exam,
         optical_format_id=optical_format_id,
@@ -70,6 +70,8 @@ def upload_and_create_job(
         source_ref=None,
         requested_by=user.id,
     )
+    session.commit()
+    return job
 
 
 def create_job(
@@ -84,7 +86,8 @@ def create_job(
 ) -> ImportJob:
     """Inserts a QUEUED import job; the worker takes it from the table.
 
-    Shared by file uploads and (later) OMR imports.
+    Shared by file uploads and OMR results (OmrResultReady). Does not commit: the OMR handler commits
+    the job together with the processed_event row, so an event queues its file once or not at all.
     """
     job = ImportJob(
         mock_exam_id=exam.id,
@@ -96,7 +99,7 @@ def create_job(
         requested_by=requested_by,
     )
     session.add(job)
-    session.commit()
+    session.flush()
     logger.info(
         "import_job.queued",
         import_job_id=str(job.id),

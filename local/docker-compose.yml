@@ -334,8 +334,12 @@ services:
       OIDC_AUDIENCE: dershane-api
       SNS_TOPIC_ARN: arn:aws:sns:eu-central-1:000000000000:exam-analysis-events
       OUTBOX_RELAY_ENABLED: "true"
-      # Created by floci-init (infra/terraform), subscribed to user-events.
+      # Created by floci-init (infra/terraform), subscribed to user-events and omr-events.
       SQS_QUEUE_NAME: exam-analysis-user-events
+      # Phone scans: the worker downloads the result from the file service as exam-analysis-service.
+      FILE_SERVICE_URL: http://file-api:8000
+      OIDC_TOKEN_URL: http://keycloak:8080/realms/dershane/protocol/openid-connect/token
+      FILE_CLIENT_SECRET: exam-analysis-service-local-secret
     depends_on:
       postgres:
         condition: service_healthy

@@ -44,7 +44,7 @@ without it. AWS calls are tested with moto; nothing reaches real AWS.
 | Process | Command | Scales on |
 |---|---|---|
 | API | `uvicorn app.main:create_app --factory` | requests |
-| Worker | `python -m app.worker` | queued import jobs (CPU-heavy pandas work; HPA target); also reads `exam-analysis-user-events` |
+| Worker | `python -m app.worker` | queued import jobs (CPU-heavy pandas work; HPA target); also reads `exam-analysis-user-events` (student events and `OmrResultReady`) |
 | Migrations | `alembic upgrade head` | run once per release (Job / init container) |
 
 All three use the same image. The worker takes jobs from the `import_job` table with
@@ -55,14 +55,41 @@ worker died is requeued after `WORKER_STALE_JOB_TIMEOUT_SECONDS`. Liveness:
 ## Flow
 
 1. Admin creates a mock exam (`DRAFT`), chooses the scoring source (`INSTITUTIONAL` / `NATIONAL`).
+   Every exam has a `code` (printed on the answer sheet, unique in the branch, upper case; generated
+   when not given) and an optional `scanDeadline` (`PATCH /mock-exams/{id}` changes both).
 2. Admin uploads the answer key → `KEY_READY`. Every booklet numbers its questions 1..N.
-3. Admin uploads the optical file → `ImportJob` `QUEUED` → worker → `COMPLETED` / `FAILED` with `errorMessage`.
+3. Optical results arrive in two ways, both as an `ImportJob` → worker → `COMPLETED` / `FAILED` with `errorMessage`:
+   - the admin uploads the reader device's file (`source=FILE_UPLOAD`, kept in this service's bucket);
+   - a student scans the sheet with the phone (`source=OMR`, see "Phone scans" below).
    Matched rows become results; the rest become `UnmatchedRow`s with a reason. The exam becomes `PROCESSED`.
 4. Admin matches (`STUDENT_NOT_FOUND`, `DUPLICATE_STUDENT`) or ignores unmatched rows.
 5. Admin enters national statistics when the publisher announces them. They feed the standard-score
    model only (LGS); TYT/AYT/YDT scores come from coefficients and are there right after the import.
 6. Admin publishes → `PUBLISHED`, `ExamResultsPublished` event, weak topics recomputed.
+   Refused while the scan deadline is ahead (`SCAN_DEADLINE_NOT_PASSED`; move the deadline to publish
+   earlier) or an import job is waiting or running (`IMPORT_IN_PROGRESS`).
    Later matches publish `StudentResultAdded` for that student only.
+
+### Phone scans
+
+1. The student's app lists `GET /mock-exams/scannable`: exams of the token's branch with the answer
+   key loaded (`KEY_READY`/`PROCESSED`) and `scanDeadline` ahead. A super-admin passes `branchId`.
+2. The optical reading service (not in this repository) reads the sheet, checks the printed code,
+   stores the result line (`omr-canonical-v1`) in the file service as `OMR_RESULT` and publishes
+   `OmrResultReady` (`mockExamId`, `studentId`, `resultFileId`, `scannedAt`) on `omr-events`.
+3. The worker reads it from `exam-analysis-user-events` and queues an `ImportJob` (`source=OMR`) in the
+   same transaction as `processed_event`. Skipped with a WARN log and
+   `omr_results_ignored_total{reason}`: unknown exam, no answer key or already published, no or past
+   deadline (`scannedAt` > `scanDeadline`), student of another branch, file already queued
+   (`UNIQUE(file_id)`).
+4. The worker downloads the file with `GET /api/v1/files/{id}/content` as the Keycloak client
+   `exam-analysis-service` (client credentials; the token is kept until 30 s before it expires) and
+   processes it like an uploaded file; the line is matched by the student number on the sheet.
+
+If the file cannot be fetched (file service, Keycloak or S3 unreachable, `FILE_SERVICE_URL` not set),
+the job goes back to `QUEUED` with `nextAttemptAt` after 1, 5, 15 and 60 minutes
+(`IMPORT_RETRY_DELAYS_SECONDS`); the fifth failure is `FAILED`. Waiting jobs do not hold up the queue.
+A missing file (404) fails at once.
 
 Cancelling a question re-grades the stored answers (no file needed); cancelled questions are
 excluded from correct/wrong/blank and topic totals. A question appears once per booklet with
@@ -73,7 +100,8 @@ different numbers, so each booklet's item is cancelled separately.
 | | Endpoint | Role |
 |---|---|---|
 | Catalog | `GET/POST /exam-types`, `/exam-types/{id}/subjects`, `/subjects/{id}/topics`, `/exam-types/{id}/score-types`; `PUT /score-types/{id}/weights`; `GET/POST /optical-formats` | read: any, write: admin |
-| Exams | `POST/GET /mock-exams`, `GET /mock-exams/{id}`, `PUT/GET …/answer-key`, `POST …/answer-key/{itemId}/cancel`, `POST …/publish` | admin (reads: teacher) |
+| Exams | `POST/GET /mock-exams`, `GET/PATCH /mock-exams/{id}`, `PUT/GET …/answer-key`, `POST …/answer-key/{itemId}/cancel`, `POST …/publish` | admin (reads: teacher) |
+| Scanning | `GET /mock-exams/scannable` | any role, own branch (`branchId` for super-admin) |
 | Import | `POST /mock-exams/{id}/import-jobs` (multipart: `file`, `opticalFormatId`), `GET /import-jobs/{id}`, `GET /import-jobs/{id}/unmatched-rows`, `POST /unmatched-rows/{id}/match`, `…/ignore` | admin |
 | Statistics | `GET …/statistics`, `PUT …/statistics/national` | teacher / admin only |
 | Reports | `GET /mock-exams/{id}/results`, `…/topic-analysis` | teacher, admin |
@@ -122,6 +150,7 @@ message. Invalid or failing messages are not deleted; SQS moves them to
 | `UserUpdated`, other roles | ignored (DEBUG log) |
 | `StudentAddedToClassroom` | sets `class_id`; creates the row if `UserUpdated` has not arrived yet |
 | `StudentRemovedFromClassroom` | clears `class_id` only if it is still that classroom |
+| `OmrResultReady` (topic `omr-events`) | queues an OMR import job (see "Phone scans") |
 
 Only active students are matched to optical rows, and only they hold a number, so a departed
 student's number can be given to a new student. Their results stay. Students created before the
@@ -132,8 +161,7 @@ queue existed need the user service to publish their events again (backfill, not
 | Today | Later (week 4) |
 |---|---|
 | `PUT /admin/student-replicas` and `seed-students` can still fill `student_replica` | Removed once the event path below is verified end to end |
-| Multipart upload stored in this service's bucket | `file_id` from the file service, content via presigned URL (only `FileStorage` changes) |
-| — | `AnswerSheetsRecognized` from the omr service creates an `ImportJob` with `source=OMR` |
+| The reader device's file is uploaded to this service's bucket | May move to the file service (`OMR_RESULT`) like phone scans |
 
 The `omr-canonical-v1` optical format is the contract with the omr service: 12-char student
 number, booklet, 36-char sheet image file id, 200 answer columns (`*` = multiple marks, wrong).
@@ -162,6 +190,10 @@ uv run python -m app.cli rescore        # every exam with results, oldest first 
 ```
 
 ## Open points
+
+- Known limits of phone scans: a job waiting for a retry blocks publishing until it finishes or
+  fails (up to about 80 minutes); the student in the event is only checked against the branch, the
+  result is matched by the number on the sheet; the optical reading service has no IAM role yet.
 
 - LGS coefficients (MEB) are missing; until then LGS uses placeholder weights.
 - An AYT/YDT score is refreshed when that exam is recalculated; a late match in the linked TYT

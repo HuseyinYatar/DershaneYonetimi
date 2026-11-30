@@ -26,6 +26,20 @@ class Settings(BaseSettings):
     optical_files_bucket: str = "exam-analysis-optical-files"
     max_upload_bytes: int = 10 * 1024 * 1024
 
+    # Optical results scanned with a phone are stored in the file service (OMR_RESULT). The worker
+    # downloads them as the exam-analysis-service account (Keycloak client credentials).
+    # Empty FILE_SERVICE_URL: OMR jobs cannot be read and are retried, then fail.
+    file_service_url: str | None = None
+    file_service_timeout_seconds: float = 10.0
+    oidc_token_url: str = "http://localhost:8180/realms/dershane/protocol/openid-connect/token"  # noqa: S105 - a URL
+    file_client_id: str = "exam-analysis-service"
+    file_client_secret: str | None = None
+    # Optical format of the rows the optical reading service writes (seed/catalog.json).
+    omr_optical_format_code: str = "omr-canonical-v1"
+    # Wait before the 2nd, 3rd... try of a job whose file could not be fetched; after the last one the
+    # job fails. Four delays = five tries.
+    import_retry_delays_seconds: list[int] = [60, 300, 900, 3600]
+
     # Keycloak'a her seferinde sormadan JWT Token'ı kendi kendine doğrulaması ve içindeki bilgileri okuması
     oidc_issuer: str = "http://localhost:8180/realms/dershane"
     oidc_jwks_url: str = "http://localhost:8180/realms/dershane/protocol/openid-connect/certs"
@@ -60,7 +74,14 @@ class Settings(BaseSettings):
     otel_enabled: bool = False
 
     @field_validator(
-        "redis_url", "aws_endpoint_url", "oidc_audience", "sns_topic_arn", "sqs_queue_name", mode="before"
+        "redis_url",
+        "aws_endpoint_url",
+        "oidc_audience",
+        "sns_topic_arn",
+        "sqs_queue_name",
+        "file_service_url",
+        "file_client_secret",
+        mode="before",
     )
     @classmethod
     def _empty_string_is_none(cls, value: object) -> object:

@@ -53,6 +53,12 @@ env:
   OIDC_ISSUER: https://auth.onlinecourses.site/realms/dershane
   OIDC_JWKS_URL: http://keycloak.dershane:8080/realms/dershane/protocol/openid-connect/certs
   OIDC_AUDIENCE: dershane-api
+  # Phone scans: the worker downloads the result from the file service as exam-analysis-service.
+  FILE_SERVICE_URL: http://file.dershane:8000
+  OIDC_TOKEN_URL: http://keycloak.dershane:8080/realms/dershane/protocol/openid-connect/token
+
+secretEnv:
+  FILE_CLIENT_SECRET: { key: dershane/keycloak/exam-analysis-service-client, property: value }
 
 secretTemplates:
   DATABASE_URL:
