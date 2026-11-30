@@ -3,13 +3,22 @@
 # event type must add it here, otherwise SNS drops the event before it reaches the queue. A new
 # queue or topic also needs its IAM entry in local.service_access (main.tf).
 
-topics = ["user", "attendance", "task", "exam-analysis", "messaging"]
+# "omr": the optical reading service (not written in this repository) publishes OmrResultReady here.
+# It has no IAM entry in local.service_access yet; it gets one when the service is deployed.
+topics = ["user", "attendance", "task", "exam-analysis", "messaging", "omr"]
 
 subscriptions = {
-  "exam-analysis-user-events" = [{
-    topic       = "user"
-    event_types = ["UserUpdated", "StudentAddedToClassroom", "StudentRemovedFromClassroom"]
-  }]
+  # Despite the name, also receives the phone scans (OmrResultReady): one queue per consumer.
+  "exam-analysis-user-events" = [
+    {
+      topic       = "user"
+      event_types = ["UserUpdated", "StudentAddedToClassroom", "StudentRemovedFromClassroom"]
+    },
+    {
+      topic       = "omr"
+      event_types = ["OmrResultReady"]
+    },
+  ]
   "attendance-user-events" = [{
     topic       = "user"
     event_types = ["StudentAddedToClassroom", "StudentRemovedFromClassroom", "GuardianLinked", "GuardianUnlinked"]

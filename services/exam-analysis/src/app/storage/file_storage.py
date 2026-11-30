@@ -1,7 +1,10 @@
-"""Storage of uploaded optical files.
+"""Where the worker reads optical files from.
 
-Temporary adapter: until the file service exists, uploads are written to this service's bucket.
-Afterwards only the adapter changes (content fetched through a presigned URL from the file service).
+Two sources, chosen by the job's `source`:
+  FILE_UPLOAD  an admin uploaded the reader's file here; it is kept in this service's own bucket
+               (S3FileStorage).
+  OMR          a student scanned the sheet with the phone; the optical reading service stored the
+               result in the file service (FileServiceStorage, read-only).
 """
 
 import uuid
@@ -12,9 +15,12 @@ from botocore.exceptions import BotoCoreError, ClientError
 from app.errors import DependencyUnavailableError, NotFoundError
 
 
-class FileStorage(Protocol):
-    def put(self, file_id: uuid.UUID, content: bytes, content_type: str) -> None: ...
+class FileReader(Protocol):
     def get(self, file_id: uuid.UUID) -> bytes: ...
+
+
+class FileStorage(FileReader, Protocol):
+    def put(self, file_id: uuid.UUID, content: bytes, content_type: str) -> None: ...
 
 
 class S3FileStorage:

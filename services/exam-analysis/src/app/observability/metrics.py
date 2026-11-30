@@ -23,6 +23,9 @@ IMPORT_JOB_QUEUE_WAIT = Histogram(
 IMPORT_JOBS_REQUEUED = Counter(
     "import_jobs_requeued_total", "PROCESSING jobs returned to the queue after a worker stopped"
 )
+IMPORT_JOBS_RETRIED = Counter(
+    "import_jobs_retried_total", "Jobs put back in the queue because their file could not be fetched"
+)
 IMPORT_ROWS = Counter(
     "import_rows_total", "Optical rows by outcome; reason is empty for matched rows", ["result", "reason"]
 )
@@ -49,6 +52,12 @@ EVENTS_CONSUMED = Counter(
 # reason: older_version / not_a_student / student_number_missing / classroom_mismatch
 REPLICA_EVENTS_IGNORED = Counter(
     "replica_events_ignored_total", "Events that did not change student_replica", ["event_type", "reason"]
+)
+
+# reason: exam_not_found / exam_not_importable / not_scannable / deadline_passed / branch_mismatch /
+# already_queued
+OMR_RESULTS_IGNORED = Counter(
+    "omr_results_ignored_total", "OmrResultReady events that queued no import job", ["reason"]
 )
 
 WORKER_LAST_LOOP = Gauge("worker_last_loop_timestamp_seconds", "Unix time of the last worker loop")

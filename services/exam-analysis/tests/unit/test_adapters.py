@@ -17,6 +17,7 @@ from app.events.payloads import (
     SOURCE,
     EventEnvelope,
     ExamResultsPublished,
+    OmrResultReady,
     StudentAddedToClassroom,
     StudentRemovedFromClassroom,
     StudentResultAdded,
@@ -251,3 +252,17 @@ class TestEventContracts:
         self.validator("user/StudentRemovedFromClassroom.schema.json").validate(data)
 
         assert StudentRemovedFromClassroom.model_validate(data).end_date == date(2026, 11, 2)
+
+    def test_consumed_omr_result_ready_contract(self) -> None:
+        data = {
+            "mockExamId": str(uuid.uuid4()),
+            "studentId": str(uuid.uuid4()),
+            "resultFileId": str(uuid.uuid4()),
+            "scannedAt": "2026-11-30T08:15:00Z",
+        }
+        self.validator("omr/OmrResultReady.schema.json").validate(data)
+
+        event = OmrResultReady.model_validate(data)
+
+        assert event.scanned_at == datetime(2026, 11, 30, 8, 15, tzinfo=UTC)
+        assert event.model_dump(mode="json", by_alias=True)["resultFileId"] == data["resultFileId"]

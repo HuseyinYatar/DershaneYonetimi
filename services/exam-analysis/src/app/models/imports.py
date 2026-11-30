@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import ForeignKey, Index, String, Text
+from sqlalchemy import ForeignKey, Index, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, enum_column, utcnow
@@ -19,7 +19,8 @@ class ImportJob(Base):
         ForeignKey("mock_exam.id", ondelete="CASCADE"), index=True
     )
     optical_format_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("optical_format.id"))
-    # File id in object storage (owned by the file service once it exists).
+    # FILE_UPLOAD: object in this service's bucket. OMR: file in the file service (OMR_RESULT).
+    # Unique, so a repeated OmrResultReady event cannot queue the same file twice.
     file_id: Mapped[uuid.UUID]
     source: Mapped[ImportSource] = mapped_column(enum_column(ImportSource, "import_source"))
     # Upstream job id for OMR imports.
@@ -34,8 +35,12 @@ class ImportJob(Base):
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
     started_at: Mapped[datetime | None]
     finished_at: Mapped[datetime | None]
+    # Tries that failed because the file could not be fetched (file service or S3 unreachable).
+    attempts: Mapped[int] = mapped_column(default=0)
+    # A QUEUED job is not claimed before this moment (waiting after a failed fetch).
+    next_attempt_at: Mapped[datetime | None]
 
-    __table_args__ = (Index("ix_import_job_queue", "status", "created_at"),)
+    __table_args__ = (Index("ix_import_job_queue", "status", "created_at"), UniqueConstraint("file_id"))
 
 
 # bir öğrenciye bağlanmayan cevapları tutmak için

@@ -28,6 +28,7 @@ from app.observability.logging import configure_logging
 from app.observability.metrics import WORKER_LAST_LOOP
 from app.observability.tracing import configure_tracing
 from app.services.import_processor import ImportProcessor
+from app.storage.file_service import FileServiceStorage, build_file_service_storage
 from app.storage.file_storage import S3FileStorage
 
 logger = structlog.get_logger(__name__)
@@ -58,7 +59,26 @@ def build_consumer(settings: Settings) -> EventConsumer | None:
     queue_url = client.get_queue_url(QueueName=settings.sqs_queue_name)["QueueUrl"]
     logger.info("consumer.queue_resolved", queue_name=settings.sqs_queue_name)
     queue = SqsQueue(client, queue_url, settings.sqs_max_messages, settings.sqs_wait_seconds)
-    return EventConsumer(get_session_factory(), queue, EventHandlers())
+    return EventConsumer(get_session_factory(), queue, EventHandlers(settings.omr_optical_format_code))
+
+
+def build_omr_reader(settings: Settings) -> FileServiceStorage | None:
+    if settings.file_service_url is None:
+        logger.warning(
+            "omr_reader.disabled",
+            reason="file_service_url_empty",
+            effect="OMR import jobs are retried and then fail",
+        )
+        return None
+    if settings.file_client_secret is None:
+        raise RuntimeError("FILE_SERVICE_URL requires FILE_CLIENT_SECRET")
+    return build_file_service_storage(
+        base_url=settings.file_service_url,
+        timeout_seconds=settings.file_service_timeout_seconds,
+        token_url=settings.oidc_token_url,
+        client_id=settings.file_client_id,
+        client_secret=settings.file_client_secret,
+    )
 
 
 def run(settings: Settings, stop: threading.Event) -> None:
@@ -67,6 +87,8 @@ def run(settings: Settings, stop: threading.Event) -> None:
         session_factory,
         S3FileStorage(create_client("s3", settings), settings.optical_files_bucket),
         build_cache(settings.redis_url, settings.cache_ttl_seconds),
+        omr_reader=build_omr_reader(settings),
+        retry_delays_seconds=settings.import_retry_delays_seconds,
     )
     relay = build_relay(settings)
     consumer = build_consumer(settings)

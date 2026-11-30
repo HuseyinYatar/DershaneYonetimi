@@ -225,6 +225,7 @@
         ]
       }
     },
+    
     {
       "username": "service-account-omr-service",
       "enabled": true,
