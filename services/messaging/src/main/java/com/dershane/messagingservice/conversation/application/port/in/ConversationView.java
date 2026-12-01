@@ -11,6 +11,7 @@ public record ConversationView(
     ParticipantView otherParticipant,
     long lastSeq,
     long lastReadSeq,
+    long otherLastReadSeq,
     long unreadCount,
     Instant lastMessageAt,
     LastMessageView lastMessage) {}

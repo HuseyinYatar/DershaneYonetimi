@@ -54,10 +54,25 @@ describe("navForRoles", () => {
 
   it("keeps the overview and task pages for an admin who also teaches", () => {
     const items = navForRoles(["admin", "teacher"], "a-1");
-    expect(items.slice(-2)).toMatchObject([
+    expect(items.slice(-3)).toMatchObject([
       { label: "Öğretmen özeti", to: "/overview", tab: false },
       { label: "Görevler", to: "/given-tasks", tab: false },
+      { label: "Mesajlar", to: "/messages", tab: false },
     ]);
+  });
+
+  it("gives only students and teachers the Mesajlar item, with the unread-message badge", () => {
+    for (const roles of [["student"], ["teacher"], ["admin", "teacher"]] as const) {
+      const item = navForRoles([...roles], "u-1").find((i) => i.to === "/messages");
+      expect(item).toMatchObject({
+        label: "Mesajlar",
+        tab: false,
+        prefix: true,
+        messageBadge: true,
+      });
+    }
+    expect(navForRoles(["admin"], "a-1").some((i) => i.to === "/messages")).toBe(false);
+    expect(navForRoles(["guardian"], "g-1")).toEqual([]);
   });
 
   it("returns nothing for roles without screens yet", () => {

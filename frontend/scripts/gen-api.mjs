@@ -7,6 +7,7 @@ const SERVICES = {
   user: "http://localhost:8080/v3/api-docs",
   attendance: "http://localhost:8082/v3/api-docs",
   task: "http://localhost:8084/v3/api-docs",
+  messaging: "http://localhost:8086/v3/api-docs",
   "exam-analysis": "http://localhost:8001/openapi.json",
   notification: "http://localhost:8003/openapi.json",
 };

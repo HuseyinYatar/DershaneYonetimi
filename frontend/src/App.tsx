@@ -17,6 +17,7 @@ import { ExamsPage } from "@/features/exams/ExamsPage";
 import { GivenTaskDetailPage } from "@/features/given-tasks/GivenTaskDetailPage";
 import { GivenTasksPage } from "@/features/given-tasks/GivenTasksPage";
 import { NewTaskPage } from "@/features/given-tasks/NewTaskPage";
+import { MessagesPage } from "@/features/messaging/MessagesPage";
 import { NotificationsPage } from "@/features/notifications/NotificationsPage";
 import { ResultDetailPage } from "@/features/results/ResultDetailPage";
 import { ResultsPage } from "@/features/results/ResultsPage";
@@ -61,8 +62,17 @@ export function App() {
             <Route path="students/:studentId/results" element={<ResultsPage />} />
             <Route path="students/:studentId/results/:mockExamId" element={<ResultDetailPage />} />
             <Route path="students/:studentId/weak-topics" element={<WeakTopicsPage />} />
-            <Route path="messages" element={<Placeholder title="Mesajlar" />} />
             <Route path="settings" element={<Placeholder title="Ayarlar" />} />
+          </Route>
+          <Route
+            element={
+              <RequireRole roles={["student", "teacher"]}>
+                <Outlet />
+              </RequireRole>
+            }
+          >
+            <Route path="messages" element={<MessagesPage />} />
+            <Route path="messages/:conversationId" element={<MessagesPage />} />
           </Route>
           <Route
             element={

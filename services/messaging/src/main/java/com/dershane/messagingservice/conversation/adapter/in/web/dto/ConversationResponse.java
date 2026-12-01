@@ -8,6 +8,7 @@ public record ConversationResponse(
     ParticipantResponse otherParticipant,
     long lastSeq,
     long lastReadSeq,
+    long otherLastReadSeq,
     long unreadCount,
     Instant lastMessageAt,
     LastMessageResponse lastMessage) {}

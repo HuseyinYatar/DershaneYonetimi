@@ -83,7 +83,7 @@ class PersonalDataMaskingTest {
     assertMasked(last);
     assertMasked(new ParticipantResponse(id, FIRST, LAST, DirectoryRole.TEACHER, true));
     assertMasked(new LastMessageResponse(1, id, MessageType.TEXT, TEXT, false, now));
-    assertMasked(new ConversationResponse(id, null, 1, 0, 1, now, null));
+    assertMasked(new ConversationResponse(id, null, 1, 0, 0, 1, now, null));
   }
 
   @Test

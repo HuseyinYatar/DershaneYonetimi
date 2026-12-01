@@ -328,6 +328,9 @@ class MessagingServiceIT {
     assertThat(senderView.get("lastReadSeq").asLong())
         .as("the sender has read their own")
         .isEqualTo(2);
+    assertThat(senderView.get("otherLastReadSeq").asLong())
+        .as("the sender sees how far the teacher has read")
+        .isEqualTo(1);
   }
 
   // ---------------------------------------------------------------- NewMessage event
