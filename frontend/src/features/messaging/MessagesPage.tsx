@@ -23,12 +23,16 @@ export function MessagesPage() {
       <div className={cn(conversationId && "hidden lg:block")}>
         <PageHeader eyebrow="Öğretmen ve öğrenci sohbetleri" title="Mesajlar" />
       </div>
+      {/* Phones: the panel ends 0.5rem above the tab bar (3.75rem plus its safe-area padding).
+          Above it: shell padding, top bar and margin (5.25rem), with the list also the page header
+          (5.625rem). The negative margin takes back the part of the shell's pb-28 that would
+          otherwise make the page scroll. */}
       <div
         className={cn(
-          "grid gap-4 lg:mt-6 lg:h-[calc(100dvh-15rem)] lg:grid-cols-[minmax(300px,380px)_1fr]",
+          "grid gap-4 max-md:mb-[min(0px,calc(max(10px,env(safe-area-inset-bottom))-2.75rem))] lg:mt-6 lg:h-[calc(100dvh-15rem)] lg:grid-cols-[minmax(300px,380px)_1fr]",
           conversationId
-            ? "h-[calc(100dvh-12.5rem)] md:h-[calc(100dvh-9rem)]"
-            : "mt-6 h-[calc(100dvh-16rem)] md:h-[calc(100dvh-15rem)]",
+            ? "h-[calc(100dvh-9.5rem-max(10px,env(safe-area-inset-bottom)))] md:h-[calc(100dvh-9rem)]"
+            : "mt-6 h-[calc(100dvh-15.125rem-max(10px,env(safe-area-inset-bottom)))] md:h-[calc(100dvh-15rem)]",
         )}
       >
         <Card

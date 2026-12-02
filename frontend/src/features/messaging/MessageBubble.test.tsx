@@ -1,9 +1,30 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatMessage } from "@/lib/chat";
+
+const photo = vi.hoisted(() => ({
+  state: { data: undefined as Blob | undefined, isError: false },
+  enabled: [] as boolean[],
+}));
+vi.mock("@/api/queries/messaging", () => ({
+  useMessagePhoto: (_conversationId: string, _messageId: string, enabled: boolean) => {
+    photo.enabled.push(enabled);
+    return photo.state;
+  },
+}));
+
 import { MessageBubble } from "./MessageBubble";
 
-afterEach(cleanup);
+beforeEach(() => {
+  photo.state = { data: undefined, isError: false };
+  photo.enabled = [];
+  URL.createObjectURL = vi.fn(() => "blob:photo");
+  URL.revokeObjectURL = vi.fn();
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 const message = (extra: Partial<ChatMessage> = {}): ChatMessage => ({
   id: "m1",
@@ -73,12 +94,74 @@ describe("MessageBubble", () => {
     expect(handlers.onReport).toHaveBeenCalledOnce();
   });
 
-  it("renders deleted and photo messages without content or file", () => {
+  it("renders a deleted message without content or menu", () => {
     show(message({ deleted: true, content: undefined }));
     expect(screen.getByText("Bu mesaj silindi")).toBeTruthy();
     expect(screen.queryByLabelText("Mesaj işlemleri")).toBeNull();
+  });
+});
+
+describe("MessageBubble photo", () => {
+  const photoMessage = (extra: Partial<ChatMessage> = {}) =>
+    message({ type: "PHOTO", content: "7. soru", fileId: "f1", ...extra });
+
+  it("shows a placeholder of fixed size while the photo loads, with the caption", () => {
+    show(photoMessage());
+    expect(screen.getByLabelText("Fotoğraf yükleniyor")).toBeTruthy();
+    expect(screen.getByText("7. soru")).toBeTruthy();
+  });
+
+  it("shows the loaded photo and opens it large", async () => {
+    photo.state = { data: new Blob(["x"], { type: "image/png" }), isError: false };
+    show(photoMessage());
+    expect((await screen.findByAltText("Fotoğraf")).getAttribute("src")).toBe("blob:photo");
+    fireEvent.click(screen.getByLabelText("Fotoğrafı büyüt"));
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(screen.getAllByAltText("Fotoğraf")).toHaveLength(2);
+  });
+
+  it("revokes the object URL when the bubble goes away", async () => {
+    photo.state = { data: new Blob(["x"], { type: "image/png" }), isError: false };
+    show(photoMessage());
+    await screen.findByAltText("Fotoğraf");
     cleanup();
-    show(message({ type: "PHOTO", content: undefined, fileId: "f1" }));
-    expect(screen.getByText("Fotoğraf")).toBeTruthy();
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:photo");
+  });
+
+  it("says so when the photo cannot be fetched", () => {
+    photo.state = { data: undefined, isError: true };
+    show(photoMessage());
+    expect(screen.getByText("Fotoğraf alınamadı.")).toBeTruthy();
+  });
+
+  it("shows a photo without a caption as the photo alone", async () => {
+    photo.state = { data: new Blob(["x"], { type: "image/png" }), isError: false };
+    show(photoMessage({ content: undefined }));
+    expect(await screen.findByAltText("Fotoğraf")).toBeTruthy();
+    expect(screen.queryByText("7. soru")).toBeNull();
+  });
+
+  it("requests nothing for a deleted photo", () => {
+    show(photoMessage({ deleted: true, content: undefined }));
+    expect(screen.getByText("Bu mesaj silindi")).toBeTruthy();
+    expect(photo.enabled).toEqual([]);
+  });
+
+  it("waits until the photo is near the viewport before requesting it", () => {
+    let report: (entries: { isIntersecting: boolean }[]) => void = () => {};
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(callback: typeof report) {
+          report = callback;
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    show(photoMessage());
+    expect(photo.enabled.every((enabled) => !enabled)).toBe(true);
+    act(() => report([{ isIntersecting: true }]));
+    expect(photo.enabled.at(-1)).toBe(true);
   });
 });

@@ -79,8 +79,25 @@ export interface paths {
         /** Messages: latest, older (beforeSeq) or newer plus changed (afterSeq, updatedSince) */
         get: operations["listMessages"];
         put?: never;
-        /** Send a text or photo message */
+        /** Send a text message */
         post: operations["send"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/conversations/{conversationId}/messages/photo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send a photo with an optional caption (JPEG, PNG or WebP, 10 MB at most) */
+        post: operations["sendPhoto"];
         delete?: never;
         options?: never;
         head?: never;
@@ -165,6 +182,23 @@ export interface paths {
         };
         /** Get one of my conversations */
         get: operations["get_1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/conversations/{conversationId}/messages/{messageId}/photo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The photo of a message; never cached */
+        get: operations["photo"];
         put?: never;
         post?: never;
         delete?: never;
@@ -286,11 +320,7 @@ export interface components {
             active?: boolean;
         };
         SendMessageRequest: {
-            /** @enum {string} */
-            type: "TEXT" | "PHOTO";
             content?: string;
-            /** Format: uuid */
-            fileId?: string;
         };
         MessageResponse: {
             /** Format: uuid */
@@ -564,6 +594,40 @@ export interface operations {
             };
         };
     };
+    sendPhoto: {
+        parameters: {
+            query?: {
+                content?: string;
+            };
+            header?: {
+                /** @description Optional. Retrying with the same key and body returns the first response instead of creating a duplicate. */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                conversationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["MessageResponse"];
+                };
+            };
+        };
+    };
     issue: {
         parameters: {
             query?: never;
@@ -697,6 +761,29 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ConversationResponse"];
+                };
+            };
+        };
+    };
+    photo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversationId: string;
+                messageId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": string;
                 };
             };
         };

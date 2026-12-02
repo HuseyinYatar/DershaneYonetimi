@@ -11,11 +11,17 @@ import com.dershane.messagingservice.conversation.application.port.in.Conversati
 import com.dershane.messagingservice.conversation.application.port.in.DeleteMessageUseCase;
 import com.dershane.messagingservice.conversation.application.port.in.EditMessageUseCase;
 import com.dershane.messagingservice.conversation.application.port.in.MarkReadUseCase;
+import com.dershane.messagingservice.conversation.application.port.in.MessagePhotoQuery;
+import com.dershane.messagingservice.conversation.application.port.in.MessagePhotoView;
 import com.dershane.messagingservice.conversation.application.port.in.MessageQuery;
 import com.dershane.messagingservice.conversation.application.port.in.MessageSyncCriteria;
+import com.dershane.messagingservice.conversation.application.port.in.MessageView;
 import com.dershane.messagingservice.conversation.application.port.in.OpenConversationUseCase;
 import com.dershane.messagingservice.conversation.application.port.in.OpenedConversation;
+import com.dershane.messagingservice.conversation.application.port.in.SendMessageCommand;
 import com.dershane.messagingservice.conversation.application.port.in.SendMessageUseCase;
+import com.dershane.messagingservice.conversation.application.port.in.SendPhotoCommand;
+import com.dershane.messagingservice.conversation.application.port.in.SendPhotoUseCase;
 import com.dershane.messagingservice.shared.adapter.in.security.SecurityRoles;
 import com.dershane.messagingservice.shared.adapter.in.web.CurrentActor;
 import com.dershane.messagingservice.shared.adapter.in.web.idempotency.Idempotent;
@@ -25,6 +31,8 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Size;
+import java.io.IOException;
 import java.net.URI;
 import java.time.Instant;
 import java.util.UUID;
@@ -32,7 +40,10 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PagedModel;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -44,8 +55,10 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 @Tag(name = "Conversations")
 @RestController
@@ -59,6 +72,8 @@ class ConversationController {
   private final OpenConversationUseCase openConversation;
   private final ConversationQuery conversations;
   private final SendMessageUseCase sendMessage;
+  private final SendPhotoUseCase sendPhoto;
+  private final MessagePhotoQuery photos;
   private final EditMessageUseCase editMessage;
   private final DeleteMessageUseCase deleteMessage;
   private final MarkReadUseCase markRead;
@@ -108,15 +123,49 @@ class ConversationController {
             new MessageSyncCriteria(beforeSeq, afterSeq, updatedSince, limit)));
   }
 
-  @Operation(summary = "Send a text or photo message")
+  @Operation(summary = "Send a text message")
   @PostMapping("/{conversationId}/messages")
   @Idempotent
   public ResponseEntity<MessageResponse> send(
       @CurrentActor Actor actor,
       @PathVariable UUID conversationId,
       @Valid @RequestBody SendMessageRequest request) {
-    MessageResponse created =
-        mapper.toResponse(sendMessage.send(actor, conversationId, mapper.toCommand(request)));
+    return created(
+        conversationId,
+        sendMessage.send(actor, conversationId, SendMessageCommand.text(request.content())));
+  }
+
+  @Operation(summary = "Send a photo with an optional caption (JPEG, PNG or WebP, 10 MB at most)")
+  @PostMapping(
+      path = "/{conversationId}/messages/photo",
+      consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+  @Idempotent
+  public ResponseEntity<MessageResponse> sendPhoto(
+      @CurrentActor Actor actor,
+      @PathVariable UUID conversationId,
+      @RequestPart("file") MultipartFile file,
+      @RequestParam(required = false) @Size(max = 4000) String content)
+      throws IOException {
+    return created(
+        conversationId,
+        sendPhoto.sendPhoto(actor, conversationId, new SendPhotoCommand(file.getBytes(), content)));
+  }
+
+  @Operation(summary = "The photo of a message; never cached")
+  @GetMapping("/{conversationId}/messages/{messageId}/photo")
+  public ResponseEntity<byte[]> photo(
+      @CurrentActor Actor actor, @PathVariable UUID conversationId, @PathVariable UUID messageId) {
+    MessagePhotoView photo = photos.photo(actor, conversationId, messageId);
+    return ResponseEntity.ok()
+        .contentType(MediaType.parseMediaType(photo.contentType()))
+        .cacheControl(CacheControl.noStore())
+        .header("X-Content-Type-Options", "nosniff")
+        .header(HttpHeaders.CONTENT_DISPOSITION, "inline")
+        .body(photo.bytes());
+  }
+
+  private ResponseEntity<MessageResponse> created(UUID conversationId, MessageView view) {
+    MessageResponse created = mapper.toResponse(view);
     return ResponseEntity.created(
             URI.create("/api/v1/conversations/" + conversationId + "/messages/" + created.id()))
         .body(created);

@@ -12,7 +12,12 @@ const notify = (error: unknown) => {
 };
 
 export const queryClient = new QueryClient({
-  queryCache: new QueryCache({ onError: notify }),
+  // A query can opt out of the toast (meta.silent) when its component shows the failure itself.
+  queryCache: new QueryCache({
+    onError: (error, query) => {
+      if (!query.meta?.silent) notify(error);
+    },
+  }),
   mutationCache: new MutationCache({ onError: notify }),
   defaultOptions: {
     queries: {

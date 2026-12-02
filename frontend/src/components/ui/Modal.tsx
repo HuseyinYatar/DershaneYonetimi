@@ -1,4 +1,5 @@
 import { X } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { type ReactNode, useEffect, useId, useRef } from "react";
 
 // Centered dialog in the look of ConfirmProvider. Escape or a click outside closes it; focus moves
@@ -8,10 +9,16 @@ export function Modal({
   title,
   onClose,
   children,
+  className,
+  fade = true,
 }: {
   title: string;
   onClose: () => void;
   children: ReactNode;
+  /** Overrides the panel's width and padding (e.g. for a photo). */
+  className?: string;
+  /** False opens the panel at once, without the fade-in. */
+  fade?: boolean;
 }) {
   const titleId = useId();
   const panel = useRef<HTMLDivElement>(null);
@@ -41,19 +48,24 @@ export function Modal({
             onClose();
           }
         }}
-        className="anim-fade flex max-h-[85dvh] w-full max-w-md flex-col rounded-3xl border border-line bg-white p-6"
+        className={cn(
+          "flex max-h-[85dvh] w-full max-w-md flex-col rounded-3xl border border-line bg-white p-6",
+          fade && "anim-fade",
+          className,
+        )}
       >
         <div className="mb-4 flex items-center justify-between gap-3">
           <h2 id={titleId} className="text-base font-medium">
             {title}
           </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Kapat"
-            className="inline-flex size-8 items-center justify-center rounded-full hover:bg-sub"
-          >
-            <X size={16} strokeWidth={1.5} aria-hidden="true" />
+          <button type="button" onClick={onClose} aria-label="Kapat" className="close-roll">
+            {/* Button from Uiverse.io by doniaskima (MIT), styles in index.css (.close-roll). */}
+            <span className="close-roll-label">
+              <X size={16} strokeWidth={2.5} aria-hidden="true" />
+            </span>
+            <span className="close-roll-letters">
+              <X size={16} strokeWidth={2.5} aria-hidden="true" />
+            </span>
           </button>
         </div>
         {children}

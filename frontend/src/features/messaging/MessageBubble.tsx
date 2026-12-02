@@ -1,8 +1,9 @@
-import { Check, CheckCheck, Ellipsis, ImageIcon } from "lucide-react";
+import { Check, CheckCheck, Ellipsis } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { MAX_MESSAGE_LENGTH, canEditMessage, type ChatMessage } from "@/lib/chat";
 import { formatTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { MessagePhoto } from "./MessagePhoto";
 
 const MENU_ITEM = "flex h-10 w-full items-center rounded-xl px-3 text-left text-sm hover:bg-sub";
 
@@ -145,14 +146,6 @@ function EditBox({
 
 function Body({ message }: { message: ChatMessage }) {
   if (message.deleted) return <span className="italic opacity-80">Bu mesaj silindi</span>;
-  if (message.type === "PHOTO") {
-    return (
-      <span className="inline-flex items-center gap-1.5">
-        <ImageIcon size={16} strokeWidth={1.5} aria-hidden="true" />
-        Fotoğraf
-      </span>
-    );
-  }
   return <>{message.content}</>;
 }
 
@@ -181,6 +174,7 @@ export function MessageBubble({
   onReport: () => void;
 }) {
   const mine = message.senderId === myId;
+  const photo = message.type === "PHOTO" && !message.deleted;
   const menu = (
     <MessageMenu
       message={message}
@@ -203,17 +197,25 @@ export function MessageBubble({
             onCancel={onCancelEdit}
           />
         ) : (
-          <p
+          <div
             className={cn(
-              "rounded-[20px] px-3.5 py-2 text-sm leading-snug break-words whitespace-pre-wrap",
+              "rounded-[20px] text-sm leading-snug break-words whitespace-pre-wrap",
+              photo ? "p-1.5" : "px-3.5 py-2",
               mine
                 ? "rounded-br-md bg-brand text-white"
                 : "rounded-bl-md border border-line bg-white",
               message.deleted && !mine && "text-dim",
             )}
           >
-            <Body message={message} />
-          </p>
+            {photo && (
+              <MessagePhoto conversationId={message.conversationId} messageId={message.id} />
+            )}
+            {(!photo || message.content) && (
+              <p className={cn(photo && "px-2 pt-1.5 pb-0.5")}>
+                <Body message={message} />
+              </p>
+            )}
+          </div>
         )}
         <span className="mt-1 px-1 text-[11px] text-dim">
           {formatTime(new Date(message.sentAt))}

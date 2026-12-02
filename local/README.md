@@ -139,7 +139,9 @@ user servisinden (`:8080`) aynı şubede aç. Akış: öğrenci token'ıyla `POS
 `presence:{id}` anahtarı yokken) gelen her mesaj `messaging-events` topic'ine bir `NewMessage` yazar
 (inceleme kuyruğu `local-inspect-messaging-events`). `local/postgres/init.sql` yalnızca boş volume'da
 çalışır: var olan bir ortamda `docker compose down -v` yap veya `messaging_service` kullanıcı ve veritabanını
-elle oluştur.
+elle oluştur. Sohbet fotoğrafları file servisinde durur (`FILE_SERVICE_URL`, varsayılan `http://localhost:8004`;
+`messaging-service` Keycloak istemcisiyle `FILE_CLIENT_SECRET`); `file-api` kapalıyken yalnızca fotoğraf
+gönderme/gösterme çalışmaz, metin sohbeti çalışır.
 
 ## file
 

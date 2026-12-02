@@ -26,6 +26,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
 /**
@@ -156,6 +157,21 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         .log("Request body could not be parsed");
     return ResponseEntity.status(HttpStatus.BAD_REQUEST)
         .body(problems.create(ErrorCode.MALFORMED_REQUEST));
+  }
+
+  /** The photo is bigger than {@code spring.servlet.multipart.max-file-size}. */
+  @Override
+  protected ResponseEntity<Object> handleMaxUploadSizeExceededException(
+      MaxUploadSizeExceededException ex,
+      HttpHeaders headers,
+      HttpStatusCode status,
+      WebRequest request) {
+    log.atWarn()
+        .addKeyValue("errorCode", ErrorCode.PHOTO_TOO_LARGE.name())
+        .addKeyValue("maxUploadSize", ex.getMaxUploadSize())
+        .log("Upload rejected: larger than the multipart limit");
+    return ResponseEntity.status(ErrorStatusMapper.statusFor(ErrorCode.PHOTO_TOO_LARGE))
+        .body(problems.create(ErrorCode.PHOTO_TOO_LARGE));
   }
 
   /** Remaining Spring MVC exceptions (404 route, 405 method, missing parameter, ...). */

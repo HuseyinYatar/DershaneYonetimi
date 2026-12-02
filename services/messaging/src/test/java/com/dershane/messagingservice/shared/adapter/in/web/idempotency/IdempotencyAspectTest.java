@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -17,7 +18,10 @@ import com.dershane.messagingservice.shared.domain.DomainException;
 import com.dershane.messagingservice.shared.domain.ErrorCode;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.lang.reflect.Method;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.Instant;
+import java.util.HexFormat;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -34,9 +38,12 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
+import org.springframework.web.multipart.MultipartFile;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -141,6 +148,57 @@ class IdempotencyAspectTest {
     verify(store, never()).complete(any(), anyInt(), any());
   }
 
+  @Test
+  void aJsonRequestKeepsItsHash() throws Throwable {
+    keyedRequest(Map.of("name", "A"));
+    when(store.claim(eq(callerId), eq(KEY), anyString())).thenReturn(record("any-hash"));
+    when(joinPoint.proceed()).thenReturn(ResponseEntity.ok("done"));
+
+    aspect.handle(joinPoint);
+
+    ArgumentCaptor<String> hash = ArgumentCaptor.forClass(String.class);
+    verify(store).claim(eq(callerId), eq(KEY), hash.capture());
+    String expected =
+        HexFormat.of()
+            .formatHex(
+                MessageDigest.getInstance("SHA-256")
+                    .digest("POST /api/v1/x\n{\"name\":\"A\"}".getBytes(StandardCharsets.UTF_8)));
+    assertThat(hash.getValue()).isEqualTo(expected);
+  }
+
+  @Test
+  void aMultipartRequestIsHashedByItsFileAndParameters() throws Throwable {
+    String photoA = multipartHash(new byte[] {1, 2, 3}, "caption");
+    String samePhotoAgain = multipartHash(new byte[] {1, 2, 3}, "caption");
+    String otherPhoto = multipartHash(new byte[] {1, 2, 4}, "caption");
+    String otherCaption = multipartHash(new byte[] {1, 2, 3}, "another");
+
+    assertThat(samePhotoAgain).isEqualTo(photoA);
+    assertThat(otherPhoto).isNotEqualTo(photoA);
+    assertThat(otherCaption).isNotEqualTo(photoA);
+  }
+
+  private String multipartHash(byte[] bytes, String caption) throws Throwable {
+    clearInvocations(store);
+    request.addHeader(IdempotencyAspect.HEADER, KEY);
+    Method method =
+        SampleController.class.getDeclaredMethod("upload", MultipartFile.class, String.class);
+    when(actorProvider.require()).thenReturn(actor(callerId, UUID.randomUUID()));
+    when(joinPoint.getSignature()).thenReturn(signature);
+    when(signature.getMethod()).thenReturn(method);
+    when(joinPoint.getArgs())
+        .thenReturn(
+            new Object[] {new MockMultipartFile("file", "a.png", "image/png", bytes), caption});
+    when(store.claim(eq(callerId), eq(KEY), anyString())).thenReturn(record("any-hash"));
+    when(joinPoint.proceed()).thenReturn(ResponseEntity.ok("done"));
+
+    aspect.handle(joinPoint);
+
+    ArgumentCaptor<String> hash = ArgumentCaptor.forClass(String.class);
+    verify(store).claim(eq(callerId), eq(KEY), hash.capture());
+    return hash.getValue();
+  }
+
   private void keyedRequest(Object body) throws NoSuchMethodException {
     request.addHeader(IdempotencyAspect.HEADER, KEY);
     Method method = SampleController.class.getDeclaredMethod("create", Object.class);
@@ -179,6 +237,11 @@ class IdempotencyAspectTest {
     @Idempotent
     ResponseEntity<Object> create(@RequestBody Object body) {
       return ResponseEntity.ok(body);
+    }
+
+    @Idempotent
+    ResponseEntity<Object> upload(MultipartFile file, @RequestParam String content) {
+      return ResponseEntity.ok(content);
     }
   }
 }

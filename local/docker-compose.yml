@@ -264,6 +264,9 @@ services:
       AWS_REGION: eu-central-1
       MESSAGING_EVENTS_TOPIC_ARN: arn:aws:sns:eu-central-1:000000000000:messaging-events
       REDIS_HOST: redis
+      FILE_SERVICE_URL: http://file-api:8000
+      OIDC_TOKEN_URL: http://keycloak:8080/realms/dershane/protocol/openid-connect/token
+      FILE_CLIENT_SECRET: messaging-service-local-secret
     ports:
       - "8086:8080"
       - "8087:8081"

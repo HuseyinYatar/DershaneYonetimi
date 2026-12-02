@@ -6,10 +6,13 @@ import com.dershane.messagingservice.shared.domain.ErrorCode;
 import com.dershane.messagingservice.shared.domain.Rejections;
 import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.servlet.http.HttpServletRequest;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.lang.annotation.Annotation;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -23,8 +26,10 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
+import org.springframework.web.multipart.MultipartFile;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -70,7 +75,7 @@ public class IdempotencyAspect {
           log, ErrorCode.VALIDATION_FAILED, "Idempotency-Key too long", "length", key.length());
     }
     UUID callerId = actorProvider.require().id();
-    String requestHash = hash(request, requestBody(joinPoint));
+    String requestHash = hash(request, requestBody(joinPoint), multipartMaterial(joinPoint));
 
     IdempotencyRecord record;
     try {
@@ -164,16 +169,47 @@ public class IdempotencyAspect {
     return null;
   }
 
-  private String hash(HttpServletRequest request, Object body) {
+  /**
+   * A multipart request has no {@code @RequestBody}: the uploaded files (by digest) and the
+   * {@code @RequestParam} values stand in for it. Empty for every other request, so their hash is
+   * unchanged.
+   */
+  private static String multipartMaterial(ProceedingJoinPoint joinPoint) {
+    Object[] args = joinPoint.getArgs();
+    if (Arrays.stream(args).noneMatch(MultipartFile.class::isInstance)) {
+      return "";
+    }
+    MethodSignature signature = (MethodSignature) joinPoint.getSignature();
+    Annotation[][] annotations = signature.getMethod().getParameterAnnotations();
+    StringBuilder material = new StringBuilder();
+    for (int i = 0; i < args.length; i++) {
+      if (args[i] instanceof MultipartFile file) {
+        try {
+          material.append("\nfile:").append(sha256(file.getBytes()));
+        } catch (IOException ex) {
+          throw new UncheckedIOException(ex);
+        }
+      } else if (Arrays.stream(annotations[i]).anyMatch(RequestParam.class::isInstance)) {
+        material.append("\nparam:").append(args[i]);
+      }
+    }
+    return material.toString();
+  }
+
+  private String hash(HttpServletRequest request, Object body, String multipart) {
     String material =
         request.getMethod()
             + ' '
             + request.getRequestURI()
             + '\n'
-            + (body == null ? "" : jsonMapper.writeValueAsString(body));
+            + (body == null ? "" : jsonMapper.writeValueAsString(body))
+            + multipart;
+    return sha256(material.getBytes(StandardCharsets.UTF_8));
+  }
+
+  private static String sha256(byte[] data) {
     try {
-      MessageDigest digest = MessageDigest.getInstance("SHA-256");
-      return HexFormat.of().formatHex(digest.digest(material.getBytes(StandardCharsets.UTF_8)));
+      return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(data));
     } catch (NoSuchAlgorithmException ex) {
       throw new IllegalStateException("SHA-256 is not available", ex);
     }

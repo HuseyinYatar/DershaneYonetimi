@@ -8,12 +8,16 @@ import com.dershane.messagingservice.conversation.adapter.in.web.dto.LastMessage
 import com.dershane.messagingservice.conversation.adapter.in.web.dto.MessageResponse;
 import com.dershane.messagingservice.conversation.adapter.in.web.dto.ParticipantResponse;
 import com.dershane.messagingservice.conversation.adapter.in.web.dto.SendMessageRequest;
+import com.dershane.messagingservice.conversation.adapter.out.filestorage.FileServiceProperties;
 import com.dershane.messagingservice.conversation.application.port.in.AuditEditView;
 import com.dershane.messagingservice.conversation.application.port.in.AuditMessageView;
 import com.dershane.messagingservice.conversation.application.port.in.LastMessageView;
+import com.dershane.messagingservice.conversation.application.port.in.MessagePhotoView;
 import com.dershane.messagingservice.conversation.application.port.in.MessageView;
 import com.dershane.messagingservice.conversation.application.port.in.ParticipantView;
 import com.dershane.messagingservice.conversation.application.port.in.SendMessageCommand;
+import com.dershane.messagingservice.conversation.application.port.in.SendPhotoCommand;
+import com.dershane.messagingservice.conversation.application.port.out.PhotoStoragePort;
 import com.dershane.messagingservice.conversation.domain.Message;
 import com.dershane.messagingservice.conversation.domain.MessageType;
 import com.dershane.messagingservice.directory.application.port.in.DirectoryEntryView;
@@ -67,12 +71,23 @@ class PersonalDataMaskingTest {
   void messageObjectsAreMasked() {
     assertMasked(Message.create(id, 1, id, MessageType.TEXT, TEXT, null, now));
     assertMasked(new SendMessageCommand(MessageType.TEXT, TEXT, null));
-    assertMasked(new SendMessageRequest(MessageType.TEXT, TEXT, null));
+    assertMasked(new SendMessageRequest(TEXT));
+    assertMasked(new SendPhotoCommand(TEXT.getBytes(), TEXT));
+    assertMasked(new MessagePhotoView(TEXT.getBytes(), "image/png"));
+    assertMasked(new PhotoStoragePort.StoredPhoto(TEXT.getBytes(), "image/png"));
     assertMasked(new EditMessageRequest(TEXT));
     assertMasked(
         new MessageView(id, id, 1, id, MessageType.TEXT, TEXT, null, now, null, false, now));
     assertMasked(
         new MessageResponse(id, id, 1, id, MessageType.TEXT, TEXT, null, now, null, false, now));
+  }
+
+  @Test
+  void theFileServiceClientSecretIsMasked() {
+    var properties =
+        new FileServiceProperties("http://file", "http://token", "client", "hunter2-secret");
+
+    assertThat(properties.toString()).doesNotContain("hunter2-secret");
   }
 
   @Test

@@ -53,9 +53,19 @@ spring:
   lifecycle:
     timeout-per-shutdown-phase: 20s
 
+  servlet:
+    multipart:
+      # Chat photos: the file service takes 10 MiB at most.
+      max-file-size: 10MB
+      max-request-size: 11MB
+
 server:
   port: 8080
   shutdown: graceful
+  tomcat:
+    # Read (and drop) an oversized upload instead of resetting the connection, so the client gets
+    # the PHOTO_TOO_LARGE answer.
+    max-swallow-size: 20MB
 
 # Management endpoints run on their own port, which the ingress does not expose.
 management:
@@ -146,6 +156,12 @@ messaging:
     # A socket is closed (4401) after this long so the client reconnects with a fresh ticket.
     max-session-age: 60m
     channel: "messaging:frames"
+  file-service:
+    # Chat photos live in the file service; messaging calls it as the messaging-service client.
+    url: ${FILE_SERVICE_URL:http://localhost:8004}
+    token-url: ${OIDC_TOKEN_URL:http://localhost:8180/realms/dershane/protocol/openid-connect/token}
+    client-id: messaging-service
+    client-secret: ${FILE_CLIENT_SECRET:messaging-service-local-secret}
   aws:
     region: ${AWS_REGION:eu-central-1}
     endpoint-url: ${AWS_ENDPOINT_URL:}

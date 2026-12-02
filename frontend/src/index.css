@@ -200,3 +200,58 @@
     animation: none;
   }
 }
+
+/*
+ * Modal close button: on hover the grey layer slides away and the X rolls in on violet.
+ * From Uiverse.io by doniaskima - https://uiverse.io/doniaskima/happy-turtle-32
+ * MIT License, Copyright (c) doniaskima (doniaskima)
+ * Adapted: scoped class name, an X icon instead of the letters, project colours (grey at rest,
+ * violet accent on hover), header size, keyboard focus behaves like hover, no motion with
+ * prefers-reduced-motion.
+ */
+.close-roll {
+  position: relative;
+  overflow: hidden;
+  flex-shrink: 0;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--brand);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-mask-image: -webkit-radial-gradient(#000, #fff);
+}
+.close-roll .close-roll-label {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  background: var(--sub);
+  color: var(--ink);
+  transition: transform 0.2s cubic-bezier(0.87, 0, 0.13, 1);
+}
+.close-roll .close-roll-letters {
+  display: grid;
+  opacity: 0;
+  transform: translateY(-15px);
+  transition:
+    transform 0.2s cubic-bezier(0.87, 0, 0.13, 1),
+    opacity 0.2s;
+}
+.close-roll:is(:hover, :focus-visible) .close-roll-label {
+  transform: translateY(100%);
+}
+.close-roll:is(:hover, :focus-visible) .close-roll-letters {
+  opacity: 1;
+  transform: translateY(0);
+}
+@media (prefers-reduced-motion: reduce) {
+  .close-roll .close-roll-label,
+  .close-roll .close-roll-letters {
+    transition: none;
+  }
+}

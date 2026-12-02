@@ -24,6 +24,9 @@ export type ChatConversation = Required<
 // Mirrors messaging.message.edit-window; the server has the final say.
 export const EDIT_WINDOW_MS = 15 * 60_000;
 export const MAX_MESSAGE_LENGTH = 4000;
+// Mirrors the file service: JPEG, PNG or WebP, 10 MiB at most; the server has the final say.
+export const PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
+export const MAX_PHOTO_BYTES = 10 * 1024 * 1024;
 
 export type Frame =
   | { type: "MESSAGE"; message: ChatMessage }

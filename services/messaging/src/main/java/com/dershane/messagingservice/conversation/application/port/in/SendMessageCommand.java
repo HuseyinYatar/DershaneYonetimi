@@ -10,4 +10,8 @@ public record SendMessageCommand(MessageType type, String content, UUID fileId) 
   public String toString() {
     return "SendMessageCommand[type=" + type + "]";
   }
+
+  public static SendMessageCommand text(String content) {
+    return new SendMessageCommand(MessageType.TEXT, content, null);
+  }
 }

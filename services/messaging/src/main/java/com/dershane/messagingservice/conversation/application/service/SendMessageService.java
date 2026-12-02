@@ -11,13 +11,10 @@ import com.dershane.messagingservice.conversation.application.port.out.RealtimeP
 import com.dershane.messagingservice.conversation.application.port.out.SaveMessagePort;
 import com.dershane.messagingservice.conversation.domain.Conversation;
 import com.dershane.messagingservice.conversation.domain.Message;
-import com.dershane.messagingservice.directory.application.port.in.UserDirectoryQuery;
 import com.dershane.messagingservice.shared.application.Actor;
 import com.dershane.messagingservice.shared.application.MetricNames;
 import com.dershane.messagingservice.shared.application.event.IntegrationEvent;
 import com.dershane.messagingservice.shared.application.port.out.IntegrationEventPublisher;
-import com.dershane.messagingservice.shared.domain.ErrorCode;
-import com.dershane.messagingservice.shared.domain.Rejections;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.observation.annotation.Observed;
 import java.time.Clock;
@@ -35,7 +32,6 @@ import org.springframework.transaction.annotation.Transactional;
 class SendMessageService implements SendMessageUseCase {
 
   private final ConversationAccess access;
-  private final UserDirectoryQuery directory;
   private final PresencePort presence;
   private final MessageSequencePort sequence;
   private final SaveMessagePort saveMessage;
@@ -51,8 +47,8 @@ class SendMessageService implements SendMessageUseCase {
   public MessageView send(Actor actor, UUID conversationId, SendMessageCommand command) {
     Conversation conversation = access.requireParticipant(conversationId, actor.id());
     UUID recipientId = conversation.otherParticipant(actor.id());
-    requireActiveCaller(actor);
-    requireActiveRecipient(conversationId, recipientId);
+    access.requireActiveCaller(actor);
+    access.requireActiveRecipient(conversationId, recipientId);
 
     // Read before the row lock below: a slow Redis must not lengthen the lock.
     boolean recipientOnline = presence.isOnline(recipientId);
@@ -94,39 +90,5 @@ class SendMessageService implements SendMessageUseCase {
         .addKeyValue("seq", seq)
         .log("Message sent");
     return view;
-  }
-
-  /** A deactivated account whose token has not expired yet must not write or open chats. */
-  private void requireActiveCaller(Actor actor) {
-    directory
-        .find(actor.id())
-        .filter(entry -> !entry.active())
-        .ifPresent(
-            entry -> {
-              throw Rejections.reject(
-                  log,
-                  ErrorCode.ACCOUNT_INACTIVE,
-                  "The caller's account is inactive",
-                  "callerId",
-                  actor.id());
-            });
-  }
-
-  /** A conversation with a deactivated user stays readable but accepts no new messages. */
-  private void requireActiveRecipient(UUID conversationId, UUID recipientId) {
-    directory
-        .find(recipientId)
-        .filter(entry -> !entry.active())
-        .ifPresent(
-            entry -> {
-              throw Rejections.reject(
-                  log,
-                  ErrorCode.PARTICIPANT_INACTIVE,
-                  "The recipient is inactive",
-                  "conversationId",
-                  conversationId,
-                  "recipientId",
-                  recipientId);
-            });
   }
 }

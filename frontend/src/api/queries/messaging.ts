@@ -11,6 +11,7 @@ import {
 } from "@/lib/chat";
 import { useChatStatus } from "../chatSocket";
 import { messagingApi, unwrap } from "../client";
+import { ApiError } from "../problem";
 
 const CONVERSATIONS_KEY = ["messaging", "conversations"] as const;
 const MESSAGES_KEY = ["messaging", "messages"] as const;
@@ -22,6 +23,8 @@ const SYNC_PAGE_SIZE = 200;
 const MAX_SYNC_PAGES = 10;
 // Without a live socket the lists are polled instead.
 const POLL_MS = 20_000;
+// How long a chat photo stays in memory after its bubble is gone (KVKK: memory only, see below).
+const PHOTO_CACHE_MS = 5 * 60_000;
 
 // What the cache holds per conversation: the messages we have, whether older ones exist on the
 // server, and the server time of the last sync (sent back as `updatedSince`).
@@ -163,12 +166,67 @@ export function useSendMessage(conversationId: string) {
       unwrap(
         messagingApi.POST("/api/v1/conversations/{conversationId}/messages", {
           params: { path: { conversationId }, header: { "Idempotency-Key": idempotencyKey } },
-          body: { type: "TEXT", content },
+          body: { content },
         }),
       ),
     onSuccess: (message) => {
       putMessage(queryClient, message as ChatMessage);
       void queryClient.invalidateQueries({ queryKey: CONVERSATIONS_KEY });
+    },
+  });
+}
+
+export function useSendPhoto(conversationId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      file,
+      caption,
+      idempotencyKey,
+    }: {
+      file: File;
+      caption?: string;
+      idempotencyKey: string;
+    }) =>
+      unwrap(
+        messagingApi.POST("/api/v1/conversations/{conversationId}/messages/photo", {
+          params: { path: { conversationId }, header: { "Idempotency-Key": idempotencyKey } },
+          // The typed body only satisfies the schema; the serializer builds the real multipart body.
+          body: { file: "" },
+          bodySerializer: () => {
+            const form = new FormData();
+            form.append("file", file);
+            if (caption) form.append("content", caption);
+            return form;
+          },
+        }),
+      ),
+    onSuccess: (message) => {
+      putMessage(queryClient, message as ChatMessage);
+      void queryClient.invalidateQueries({ queryKey: CONVERSATIONS_KEY });
+    },
+  });
+}
+
+// The photo bytes through the authorised client (an <img src> cannot send the token). The blob
+// stays in memory only for 5 minutes after its last bubble unmounts, so going back to a chat does
+// not download every photo again; it never reaches disk (no-store, no persistent store) and logout
+// clears the whole query cache.
+export function useMessagePhoto(conversationId: string, messageId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ["messaging", "photo", conversationId, messageId],
+    enabled,
+    gcTime: PHOTO_CACHE_MS,
+    staleTime: Infinity,
+    // The bubble shows "Fotoğraf alınamadı." itself, so no toast per failed photo.
+    meta: { silent: true },
+    queryFn: async () => {
+      const { data, response, error } = await messagingApi.GET(
+        "/api/v1/conversations/{conversationId}/messages/{messageId}/photo",
+        { params: { path: { conversationId, messageId } }, parseAs: "blob" },
+      );
+      if (!response.ok) throw new ApiError(response.status, error);
+      return data as unknown as Blob;
     },
   });
 }
