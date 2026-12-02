@@ -51,7 +51,9 @@ EVENTS_CONSUMED = Counter(
 )
 # reason: older_version / not_a_student / student_number_missing / classroom_mismatch
 REPLICA_EVENTS_IGNORED = Counter(
-    "replica_events_ignored_total", "Events that did not change student_replica", ["event_type", "reason"]
+    "replica_events_ignored_total",
+    "Events that did not change student_replica or guardian_link_replica",
+    ["event_type", "reason"],
 )
 
 # reason: exam_not_found / exam_not_importable / not_scannable / deadline_passed / branch_mismatch /

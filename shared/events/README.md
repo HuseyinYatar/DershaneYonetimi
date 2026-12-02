@@ -69,8 +69,8 @@ shared/events/
 | `StudentAddedToClassroom` | user | exam-analysis, task, attendance | A student joins a classroom |
 | `StudentRemovedFromClassroom` | user | exam-analysis, task, attendance | A student leaves a classroom (moved, removed, deactivated) |
 | `UserUpdated` | user | notification, exam-analysis, messaging | A user is created or changed (full current state) |
-| `GuardianLinked` | user | notification, attendance, task | A guardian is linked to a student, or the relationship changes |
-| `GuardianUnlinked` | user | notification, attendance, task | A guardian link is removed or replaced |
+| `GuardianLinked` | user | notification, attendance, task, exam-analysis | A guardian is linked to a student, or the relationship changes |
+| `GuardianUnlinked` | user | notification, attendance, task, exam-analysis | A guardian link is removed or replaced |
 | `ExamResultsPublished` | exam-analysis | notification | An admin published the results of a mock exam (once per exam). Optional `mockExamName`, `examDate` for the texts |
 | `StudentResultAdded` | exam-analysis | notification | A result was added to an already published exam (late matching). Optional `mockExamName`, `examDate` |
 | `StudentAbsent` | attendance | notification | A student ended up absent without an approved excuse (when attendance is taken or corrected) |

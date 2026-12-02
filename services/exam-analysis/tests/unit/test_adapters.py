@@ -17,6 +17,8 @@ from app.events.payloads import (
     SOURCE,
     EventEnvelope,
     ExamResultsPublished,
+    GuardianLinked,
+    GuardianUnlinked,
     OmrResultReady,
     StudentAddedToClassroom,
     StudentRemovedFromClassroom,
@@ -252,6 +254,21 @@ class TestEventContracts:
         self.validator("user/StudentRemovedFromClassroom.schema.json").validate(data)
 
         assert StudentRemovedFromClassroom.model_validate(data).end_date == date(2026, 11, 2)
+
+    def test_consumed_guardian_link_contracts(self) -> None:
+        student, guardian = uuid.uuid4(), uuid.uuid4()
+        link = {"guardianId": str(guardian), "studentId": str(student), "relationship": "FATHER"}
+        unlink = {"guardianId": str(guardian), "studentId": str(student)}
+        self.validator("user/GuardianLinked.schema.json").validate(link)
+        self.validator("user/GuardianUnlinked.schema.json").validate(unlink)
+
+        linked = GuardianLinked.model_validate(link)
+        unlinked = GuardianUnlinked.model_validate(unlink)
+
+        assert (linked.student_id, linked.guardian_id) == (student, guardian)
+        assert (unlinked.student_id, unlinked.guardian_id) == (student, guardian)
+        # The relationship is not needed for access, so it is not kept.
+        assert "relationship" not in linked.model_dump()
 
     def test_consumed_omr_result_ready_contract(self) -> None:
         data = {

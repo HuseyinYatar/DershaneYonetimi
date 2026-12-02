@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://dershane.local/events/user/GuardianUnlinked.schema.json",
   "title": "GuardianUnlinked (schemaVersion 1)",
-  "description": "The link between a guardian and a student was removed. Consumer: notification.",
+  "description": "The link between a guardian and a student was removed. Consumers: notification, attendance, task, exam-analysis.",
   "type": "object",
   "additionalProperties": false,
   "required": ["guardianId", "studentId"],
