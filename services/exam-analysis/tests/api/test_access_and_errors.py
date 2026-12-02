@@ -301,3 +301,34 @@ def test_catalog_admin_endpoints(client, actors) -> None:
     )
     assert optical.status_code == 201, optical.text
     assert optical.json()["fieldDefinition"]["answerSegments"] == [{"start": 8, "length": 120}]
+
+
+def test_guardians_see_only_the_students_linked_to_them(client, make_token, session_factory) -> None:
+    from datetime import UTC, datetime
+
+    from app.models import GuardianLinkReplica
+
+    guardian, child, other_student = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    with session_factory() as session:
+        session.add(GuardianLinkReplica(student_id=child, guardian_id=guardian, linked_at=datetime.now(UTC)))
+        session.commit()
+
+    def bearer(sub: uuid.UUID, roles: list[str], branch_id: uuid.UUID | None = None) -> dict[str, str]:
+        return {"Authorization": f"Bearer {make_token(sub=sub, roles=roles, branch_id=branch_id)}"}
+
+    headers = bearer(guardian, ["guardian"])
+    own = client.get(f"{API}/students/{child}/results", headers=headers)
+    detail = client.get(f"{API}/students/{child}/results/{uuid.uuid4()}", headers=headers)
+    foreign = client.get(f"{API}/students/{other_student}/results", headers=headers)
+    other_guardian = client.get(f"{API}/students/{child}/results", headers=bearer(uuid.uuid4(), ["guardian"]))
+    # An admin of another branch who is also this child's guardian keeps the guardian's access.
+    admin_and_guardian = client.get(
+        f"{API}/students/{child}/results", headers=bearer(guardian, ["admin", "guardian"], uuid.uuid4())
+    )
+
+    assert (own.status_code, own.json()) == (200, [])
+    # Past the access check: the exam simply has no result for the child.
+    assert (detail.status_code, detail.json()["code"]) == (404, "RESULT_NOT_FOUND")
+    assert (foreign.status_code, foreign.json()["code"]) == (403, "GUARDIAN_NOT_LINKED")
+    assert (other_guardian.status_code, other_guardian.json()["code"]) == (403, "GUARDIAN_NOT_LINKED")
+    assert admin_and_guardian.status_code == 200

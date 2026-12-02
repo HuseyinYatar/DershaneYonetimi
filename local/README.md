@@ -78,8 +78,9 @@ uv run python -m app.worker                                            # optik d
 
 `floci-init` (`infra/terraform`) exam-analysis için `exam-analysis-optical-files` bucket'ını,
 `exam-analysis-events` topic'ini (inceleme kuyruğu `local-inspect-exam-analysis-events`) ve
-`user-events`'e abone `exam-analysis-user-events` kuyruğunu (filtreli, DLQ: `exam-analysis-user-events-dlq`)
-açar.
+`user-events`'e abone `exam-analysis-user-events` kuyruğunu (filtreli: `UserUpdated`, sınıf üyeliği ve
+veli bağı olayları; DLQ: `exam-analysis-user-events-dlq`) açar. Filtre değişince floci-init yeniden
+çalıştırılmalıdır, yoksa yeni olay tipleri kuyruğa düşmez.
 
 ## attendance
 

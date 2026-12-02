@@ -105,7 +105,7 @@ different numbers, so each booklet's item is cancelled separately.
 | Import | `POST /mock-exams/{id}/import-jobs` (multipart: `file`, `opticalFormatId`), `GET /import-jobs/{id}`, `GET /import-jobs/{id}/unmatched-rows`, `POST /unmatched-rows/{id}/match`, `…/ignore` | admin |
 | Statistics | `GET …/statistics`, `PUT …/statistics/national` | teacher / admin only |
 | Reports | `GET /mock-exams/{id}/results`, `…/topic-analysis` | teacher, admin |
-| Students | `GET /students/{id}/results`, `…/results/{mockExamId}`, `…/progress?examTypeId=`, `…/weak-topics` | the student, teachers/admins of the branch |
+| Students | `GET /students/{id}/results`, `…/results/{mockExamId}`, `…/progress?examTypeId=`, `…/weak-topics` | the student, their guardian, teachers/admins of the branch |
 | Settings | `GET/PUT /branches/{branchId}/weak-topic-setting` | admin |
 | Temporary | `PUT /admin/student-replicas` | admin |
 | Ops | `/health/live`, `/health/ready`, `/metrics` | — |
@@ -113,7 +113,8 @@ different numbers, so each booklet's item is cancelled separately.
 Errors are `{"code", "message", "details"}` with stable codes (`ANSWER_KEY_NOT_READY`,
 `STUDENT_NOT_IN_EXAM_BRANCH`, …). Teachers and admins act only on the branch in their token's
 `branch_id` claim; a `super-admin` acts on every branch. Students see published exams only.
-Guardian access needs the guardian–student link of the user service and is not available yet.
+A guardian sees the students linked to them in `guardian_link_replica` (below); any other student
+is `403 GUARDIAN_NOT_LINKED`. A user with several roles keeps the access of each role.
 
 ## Authentication
 
@@ -150,11 +151,18 @@ message. Invalid or failing messages are not deleted; SQS moves them to
 | `UserUpdated`, other roles | ignored (DEBUG log) |
 | `StudentAddedToClassroom` | sets `class_id`; creates the row if `UserUpdated` has not arrived yet |
 | `StudentRemovedFromClassroom` | clears `class_id` only if it is still that classroom |
+| `GuardianLinked` | sets the student's guardian in `guardian_link_replica`; an event older than the stored link (`linked_at`) is ignored |
+| `GuardianUnlinked` | removes the link only if it names the stored guardian and is not older; one that arrives before its link fails and is retried (DLQ after 5) |
 | `OmrResultReady` (topic `omr-events`) | queues an OMR import job (see "Phone scans") |
 
 Only active students are matched to optical rows, and only they hold a number, so a departed
 student's number can be given to a new student. Their results stay. Students created before the
 queue existed need the user service to publish their events again (backfill, not written yet).
+
+`guardian_link_replica` holds one row per student (`student_id`, `guardian_id`, `linked_at`). Events
+arrive unordered; `linked_at` is the envelope's `occurredAt` and only orders them, the same rules as
+attendance and task. Links made before the queue received these events are not in the table (same
+backfill as above); until then their guardians get `403`.
 
 ## Temporary adapters (until the other services exist)
 
@@ -213,6 +221,7 @@ uv run python -m app.cli rescore        # every exam with results, oldest first 
 | IceAktarmaIsi | `ImportJob` | `import_job` |
 | EslesmeyenSatir (`hataNedeni`, `eslestirenId`) | `UnmatchedRow` (`reason`, `resolved_by`) | `unmatched_row` |
 | OgrenciKopya | `StudentReplica` | `student_replica` |
+| VeliOgrenciKopya | `GuardianLinkReplica` | `guardian_link_replica` |
 | OgrenciSonuc (`subeSirasi`) | `StudentResult` (`branch_rank`) | `student_result` |
 | OgrenciPuani (`tahminiPuan`) | `StudentScore` (`estimated_score`) | `student_score` |
 | OgrenciCevap | `StudentAnswer` | `student_answer` |

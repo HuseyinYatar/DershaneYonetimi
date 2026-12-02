@@ -36,3 +36,18 @@ class StudentReplica(Base):
             postgresql_where=text("is_active"),
         ),
     )
+
+
+class GuardianLinkReplica(Base):
+    """Local copy of the guardian-student links, fed by GuardianLinked / GuardianUnlinked
+    (app.events.handlers). A guardian may read the results of the students linked to them.
+
+    A student has at most one guardian, so the student is the key. linked_at is when the link changed
+    in the user service (the event's occurredAt); it only orders the events, nothing displays it.
+    """
+
+    __tablename__ = "guardian_link_replica"
+
+    student_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    guardian_id: Mapped[uuid.UUID] = mapped_column(index=True)
+    linked_at: Mapped[datetime]

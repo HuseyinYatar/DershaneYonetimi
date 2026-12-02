@@ -80,7 +80,7 @@ Yönetilen EKS yerine kümeyi EC2 üzerinde kendimiz kuruyoruz. Gerekçe: EKS ko
 | api-gateway | Tek giriş noktası, yönlendirme, JWT doğrulama, hız sınırlama, CORS | Java (Spring Cloud Gateway, WebFlux); ileride AWS API Gateway olabilir | Redis (hız sınırı sayaçları) | — |
 | identity | Giriş, token, roller | **Keycloak** | PostgreSQL | — |
 | user | Öğrenci/öğretmen/veli/yönetici profilleri, sınıf, şube, ders kataloğu, veli–öğrenci eşleşmesi; Keycloak hesaplarını açar | Java (Spring Boot) | PostgreSQL | Yayınlar: `StudentAddedToClassroom`, `StudentRemovedFromClassroom`, `UserUpdated`, `GuardianLinked`, `GuardianUnlinked` |
-| exam-analysis | Optik dosya içe aktarma, puanlama, konu analizi, gelişim raporları | Python (FastAPI + pandas) | PostgreSQL, Redis | Yayınlar: `ExamResultsPublished`, `StudentResultAdded`; Dinler: `UserUpdated`, `StudentAddedToClassroom`, `StudentRemovedFromClassroom` |
+| exam-analysis | Optik dosya içe aktarma, puanlama, konu analizi, gelişim raporları | Python (FastAPI + pandas) | PostgreSQL, Redis | Yayınlar: `ExamResultsPublished`, `StudentResultAdded`; Dinler: `UserUpdated`, `StudentAddedToClassroom`, `StudentRemovedFromClassroom`, `GuardianLinked`, `GuardianUnlinked` |
 | messaging | Öğrenci–öğretmen WebSocket sohbet, fotoğraflı soru, okundu bilgisi, şikayet ve denetim | Java (Spring Boot + WebSocket) | PostgreSQL, Redis (Pub/Sub, bilet, çevrimiçi durumu) | Yayınlar: `NewMessage` (alıcı çevrimdışıysa, her mesajda); Dinler: `UserUpdated` |
 | task | Görev/ödev atama, tekrarlı görevler, teslim ve değerlendirme | Java (Spring Boot) | PostgreSQL | Yayınlar: `TaskAssigned`, `TaskDueSoon`, `TaskOverdue`, `SubmissionGraded`; Dinler: `StudentAddedToClassroom`, `StudentRemovedFromClassroom`, `GuardianLinked`, `GuardianUnlinked` |
 | attendance | Öğretmenin web'den aldığı yoklama, devamsızlık, mazeret | Java (Spring Boot) | PostgreSQL | Yayınlar: `StudentAbsent`, `StudentExcusedByTeacher`; Dinler: `StudentAddedToClassroom`, `StudentRemovedFromClassroom`, `GuardianLinked`, `GuardianUnlinked` |
@@ -351,6 +351,12 @@ com.dershane.<servis>
 - Kopya user servisinin olaylarıyla dolar; worker döngüsü `exam-analysis-user-events` kuyruğunu da okur. Büyük bir optik dosya işlenirken olaylar kuyrukta bekler, kaybolmaz; birden çok worker aynı kuyruğu güvenle okur. 5 başarısız teslimden sonra mesaj `exam-analysis-user-events-dlq`'ya gider. Mesaj başına tek transaction: `processed_event` → handler → commit → silme.
 - `UserUpdated` numara, şube, ad ve aktifliğin sahibidir; öğrenci olmayanlar atlanır, eski `recordVersion` yok sayılır. `StudentAddedToClassroom` `class_id`'yi yazar, satır yoksa oluşturur. `StudentRemovedFromClassroom` `class_id`'yi yalnızca aynı sınıfsa boşaltır.
 - Pasif öğrenci optik satırla eşleşmez ve elle de bağlanamaz (`STUDENT_INACTIVE`), sonuçları silinmez. Şube içinde numara tekilliği yalnızca aktif öğrenciler için geçerlidir.
+
+### Veli erişimi (`GuardianLinkReplica`)
+
+- Veli, bağlı olduğu öğrencinin sonuçlarını, net gelişimini ve zayıf konularını görür (`GET /students/{id}/results|results/{mockExamId}|progress|weak-topics`); başka öğrenci `403 GUARDIAN_NOT_LINKED`. Kontrol tek yerdedir (`ensure_can_view_student`, `app/auth/access.py`): adresteki öğrenci için kopyadaki veli, token'daki `sub` ile aynı olmalıdır. Birden çok rolü olan çağıran her rolün verdiği erişimi korur (başka şubenin yöneticisi olan veli kendi çocuğunu görür).
+- Kopya `guardian_link_replica` (öğrenci başına tek satır: `student_id`, `guardian_id`, `linked_at`) yalnızca `GuardianLinked`/`GuardianUnlinked` olaylarıyla değişir; olaylar aynı `exam-analysis-user-events` kuyruğundan gelir. Sıralama attendance ve task ile aynıdır: `linked_at` zarftaki `occurredAt`'tır ve yalnızca olayları sıralar; kopyadaki bağdan eski olay yok sayılır, `GuardianUnlinked` yalnızca adı geçen veliyi siler, bağdan önce gelen `GuardianUnlinked` reddedilip yeniden denenir (5 denemede DLQ).
+- **Bilinen sınırlar (raporda yazılacak):** Kuyruk bu olayları almadan önce kurulmuş bağlar kopyada yoktur; o veliler olaylar yeniden yayınlanana kadar 403 alır (yerelde seed betiği yeniden çalıştırılır). Bağ kaldırılınca veli, olay işlenene kadar (normalde saniyeler) erişmeyi sürdürür. Silinmiş bir bağın geç gelen eski `GuardianLinked`'i bağı yeniden açar (attendance ve task'taki ile aynı sınır).
 
 ## Frontend kuralları
 

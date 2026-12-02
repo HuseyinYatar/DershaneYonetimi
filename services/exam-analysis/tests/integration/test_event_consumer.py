@@ -13,7 +13,7 @@ from app.config import Settings
 from app.events.consumer import EventConsumer
 from app.events.handlers import EventHandlers
 from app.events.queue import SqsQueue
-from app.models import ProcessedEvent, StudentReplica
+from app.models import GuardianLinkReplica, ProcessedEvent, StudentReplica
 from app.repositories import replicas as replicas_repo
 from app.worker import __main__ as worker
 
@@ -23,12 +23,14 @@ BRANCH = uuid.uuid4()
 QUEUE_NAME = "exam-analysis-user-events"
 
 
-def envelope(event_type: str, data: dict, event_id: uuid.UUID | None = None) -> dict:
+def envelope(
+    event_type: str, data: dict, event_id: uuid.UUID | None = None, occurred_at: datetime | None = None
+) -> dict:
     return {
         "eventId": str(event_id or uuid.uuid4()),
         "eventType": event_type,
         "schemaVersion": 1,
-        "occurredAt": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
+        "occurredAt": (occurred_at or datetime.now(UTC)).isoformat().replace("+00:00", "Z"),
         "source": "user",
         "data": data,
     }
@@ -85,6 +87,27 @@ def removed(student: uuid.UUID, classroom: uuid.UUID) -> dict:
             "branchId": str(BRANCH),
             "endDate": "2026-11-02",
         },
+    )
+
+
+def at(minute: int) -> datetime:
+    """A fixed moment, so the tests decide which event is older."""
+    return datetime(2026, 12, 1, 10, minute, tzinfo=UTC)
+
+
+def linked(student: uuid.UUID, guardian: uuid.UUID, occurred_at: datetime) -> dict:
+    return envelope(
+        "GuardianLinked",
+        {"guardianId": str(guardian), "studentId": str(student), "relationship": "MOTHER"},
+        occurred_at=occurred_at,
+    )
+
+
+def unlinked(student: uuid.UUID, guardian: uuid.UUID, occurred_at: datetime) -> dict:
+    return envelope(
+        "GuardianUnlinked",
+        {"guardianId": str(guardian), "studentId": str(student)},
+        occurred_at=occurred_at,
     )
 
 
@@ -239,10 +262,74 @@ def test_invalid_messages_stay_in_the_queue_for_the_dlq(harness, db_session, cap
 
 
 def test_unknown_event_type_is_logged_and_deleted(harness, caplog) -> None:
-    harness.deliver(envelope("GuardianLinked", {}))
+    harness.deliver(envelope("TaskAssigned", {}))
 
     assert harness.messages_left() == 0
     assert logged(caplog, "event.unknown_type_skipped")
+
+
+def guardian_of(db_session, student: uuid.UUID) -> uuid.UUID | None:
+    db_session.expire_all()
+    link = db_session.get(GuardianLinkReplica, student)
+    return None if link is None else link.guardian_id
+
+
+def test_guardian_link_is_recorded_and_a_newer_guardian_replaces_it(harness, db_session) -> None:
+    student, first, second = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+
+    harness.deliver(linked(student, first, at(0)))
+    assert guardian_of(db_session, student) == first
+
+    # Replacing the guardian: the user service publishes the unlink of the old one, then the new link.
+    harness.deliver(unlinked(student, first, at(5)))
+    harness.deliver(linked(student, second, at(5)))
+
+    assert guardian_of(db_session, student) == second
+    assert harness.messages_left() == 0
+
+
+def test_new_link_arriving_before_the_old_unlink_wins(harness, db_session, caplog) -> None:
+    student, first, second = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    harness.deliver(linked(student, first, at(0)))
+
+    harness.deliver(linked(student, second, at(5)))
+    harness.deliver(unlinked(student, first, at(5)))  # late: names the previous guardian
+
+    assert guardian_of(db_session, student) == second
+    assert harness.messages_left() == 0
+    assert logged(caplog, "guardian_link.unlink_ignored")
+
+
+def test_late_link_of_the_previous_guardian_is_ignored(harness, db_session, caplog) -> None:
+    student, first, second = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    harness.deliver(linked(student, second, at(5)))
+
+    harness.deliver(linked(student, first, at(0)))  # older event delivered last
+
+    assert guardian_of(db_session, student) == second
+    assert harness.messages_left() == 0
+    assert logged(caplog, "guardian_link.update_ignored")
+
+
+def test_unlink_removes_the_link(harness, db_session) -> None:
+    student, guardian = uuid.uuid4(), uuid.uuid4()
+    harness.deliver(linked(student, guardian, at(0)))
+
+    harness.deliver(unlinked(student, guardian, at(5)))
+
+    assert guardian_of(db_session, student) is None
+    assert harness.messages_left() == 0
+
+
+def test_unlink_arriving_before_its_link_is_retried_not_lost(harness, db_session, caplog) -> None:
+    student, guardian = uuid.uuid4(), uuid.uuid4()
+
+    harness.deliver(unlinked(student, guardian, at(5)))
+
+    assert guardian_of(db_session, student) is None
+    assert harness.messages_left() == 1  # stays in the queue, then the DLQ after 5 receives
+    assert db_session.scalar(select(func.count()).select_from(ProcessedEvent)) == 0
+    assert logged(caplog, "guardian_link.unlink_retried")
 
 
 def test_worker_loop_reads_the_queue_until_asked_to_stop(

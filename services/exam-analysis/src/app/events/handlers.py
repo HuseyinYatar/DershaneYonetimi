@@ -8,6 +8,13 @@ SNS keeps no order, so an event may arrive before or after a newer one:
   - StudentRemovedFromClassroom clears class_id only if it is still that classroom, so a late removal
     from the old classroom cannot clear the new one.
 
+GuardianLinked / GuardianUnlinked keep guardian_link_replica (one guardian per student), ordered by the
+envelope's occurredAt, the same rules as the attendance and task services:
+  - GuardianLinked older than the stored link is ignored (a late link of the previous guardian).
+  - GuardianUnlinked removes the link only if it names the stored guardian, so a late unlink of the
+    previous guardian cannot remove the new one. One that arrives before its link raises: the message
+    stays in the queue and is retried, otherwise the link that comes later would stay for good.
+
 OmrResultReady (optical reading service) queues an import job for the scanned sheet. An event the exam
 cannot accept is skipped with a warning and a metric: delivering it again would give the same answer.
 """
@@ -21,15 +28,18 @@ from sqlalchemy import or_, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from app.errors import ConflictError
 from app.events.payloads import (
     CONSUMED_EVENTS,
     EventEnvelope,
+    GuardianLinked,
+    GuardianUnlinked,
     OmrResultReady,
     StudentAddedToClassroom,
     StudentRemovedFromClassroom,
     UserUpdated,
 )
-from app.models import MockExam, StudentReplica
+from app.models import GuardianLinkReplica, MockExam, StudentReplica
 from app.models.base import utcnow
 from app.models.enums import ImportSource
 from app.observability.metrics import OMR_RESULTS_IGNORED, REPLICA_EVENTS_IGNORED
@@ -51,14 +61,23 @@ class EventHandlers:
             "StudentRemovedFromClassroom": self._student_removed,
             "OmrResultReady": self._omr_result_ready,
         }
+        # These also need the envelope's occurredAt: it orders the events of one student.
+        self._timed_routes: dict[str, Callable[[Session, Any, datetime], None]] = {
+            "GuardianLinked": self._guardian_linked,
+            "GuardianUnlinked": self._guardian_unlinked,
+        }
 
     def handles(self, event_type: str) -> bool:
-        return event_type in self._routes
+        return event_type in self._routes or event_type in self._timed_routes
 
     def handle(self, session: Session, envelope: EventEnvelope) -> None:
         """Raises pydantic.ValidationError when `data` does not match the event's contract."""
-        model = CONSUMED_EVENTS[envelope.event_type]
-        self._routes[envelope.event_type](session, model.model_validate(envelope.data))
+        event = CONSUMED_EVENTS[envelope.event_type].model_validate(envelope.data)
+        timed = self._timed_routes.get(envelope.event_type)
+        if timed is not None:
+            timed(session, event, envelope.occurred_at)
+            return
+        self._routes[envelope.event_type](session, event)
 
     @staticmethod
     def _user_updated(session: Session, event: UserUpdated) -> None:
@@ -158,6 +177,76 @@ class EventHandlers:
             "student_replica.classroom_cleared",
             student_id=str(event.student_id),
             classroom_id=str(event.classroom_id),
+        )
+
+    @staticmethod
+    def _guardian_linked(session: Session, event: GuardianLinked, occurred_at: datetime) -> None:
+        link = session.get(GuardianLinkReplica, event.student_id)
+        if link is None:
+            session.add(
+                GuardianLinkReplica(
+                    student_id=event.student_id, guardian_id=event.guardian_id, linked_at=occurred_at
+                )
+            )
+        elif link.guardian_id == event.guardian_id:
+            # Repeated link, or only the relationship (MOTHER, FATHER ...) changed.
+            REPLICA_EVENTS_IGNORED.labels(event_type="GuardianLinked", reason="already_linked").inc()
+            logger.debug(
+                "guardian_link.update_ignored", student_id=str(event.student_id), reason="already_linked"
+            )
+            return
+        elif link.linked_at > occurred_at:
+            REPLICA_EVENTS_IGNORED.labels(event_type="GuardianLinked", reason="older_event").inc()
+            logger.info(
+                "guardian_link.update_ignored",
+                student_id=str(event.student_id),
+                guardian_id=str(event.guardian_id),
+                reason="older_event",
+            )
+            return
+        else:
+            link.guardian_id = event.guardian_id
+            link.linked_at = occurred_at
+        logger.info(
+            "guardian_link.recorded", student_id=str(event.student_id), guardian_id=str(event.guardian_id)
+        )
+
+    @staticmethod
+    def _guardian_unlinked(session: Session, event: GuardianUnlinked, occurred_at: datetime) -> None:
+        link = session.get(GuardianLinkReplica, event.student_id)
+        if link is None:
+            logger.warning(
+                "guardian_link.unlink_retried",
+                student_id=str(event.student_id),
+                guardian_id=str(event.guardian_id),
+                reason="link_not_received_yet",
+            )
+            raise ConflictError(
+                "GUARDIAN_LINK_NOT_FOUND",
+                "GuardianUnlinked arrived before the link it removes; it is retried",
+                student_id=str(event.student_id),
+            )
+        if link.guardian_id != event.guardian_id:
+            REPLICA_EVENTS_IGNORED.labels(event_type="GuardianUnlinked", reason="other_guardian").inc()
+            logger.info(
+                "guardian_link.unlink_ignored",
+                student_id=str(event.student_id),
+                guardian_id=str(event.guardian_id),
+                reason="other_guardian",
+            )
+            return
+        if link.linked_at > occurred_at:
+            REPLICA_EVENTS_IGNORED.labels(event_type="GuardianUnlinked", reason="older_event").inc()
+            logger.info(
+                "guardian_link.unlink_ignored",
+                student_id=str(event.student_id),
+                guardian_id=str(event.guardian_id),
+                reason="older_event",
+            )
+            return
+        session.delete(link)
+        logger.info(
+            "guardian_link.removed", student_id=str(event.student_id), guardian_id=str(event.guardian_id)
         )
 
     def _omr_result_ready(self, session: Session, event: OmrResultReady) -> None:
