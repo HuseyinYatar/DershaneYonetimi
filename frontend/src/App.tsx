@@ -3,6 +3,7 @@ import { Navigate, Outlet, Route, Routes } from "react-router";
 import { RequireAuth } from "@/auth/RequireAuth";
 import { RequireRole } from "@/auth/RequireRole";
 import { useActor } from "@/auth/useActor";
+import { NotFoundPage } from "@/components/NotFoundPage";
 import { Placeholder } from "@/components/Placeholder";
 import { AppShell } from "@/components/layout/AppShell";
 import { AttendancePage } from "@/features/attendance/AttendancePage";
@@ -147,7 +148,7 @@ export function App() {
             <Route path="schedules" element={<SchedulesPage />} />
             <Route path="excuses" element={<ExcusesPage />} />
           </Route>
-          <Route path="*" element={<p>Sayfa bulunamadı.</p>} />
+          <Route path="*" element={<NotFoundPage />} />
         </Route>
       </Routes>
     </RequireAuth>

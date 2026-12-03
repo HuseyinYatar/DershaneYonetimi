@@ -5,6 +5,7 @@ import { useUnreadCount } from "@/api/queries/notification";
 import { useActor } from "@/auth/useActor";
 import { useLogout } from "@/auth/useLogout";
 import { ChildSwitcher, useSelectedChildId } from "@/components/ChildSwitcher";
+import { StudentRouteGuard } from "@/components/StudentRouteGuard";
 import { cn } from "@/lib/utils";
 import { HeaderActions } from "./HeaderActions";
 import { navForRoles, type NavItem } from "./nav";
@@ -197,8 +198,10 @@ export function AppShell() {
             </Link>
             <HeaderActions />
           </div>
-          <ChildSwitcher />
-          <Outlet />
+          <StudentRouteGuard>
+            <ChildSwitcher />
+            <Outlet />
+          </StudentRouteGuard>
         </main>
       </div>
       {items.length > 0 && <TabBar items={items} unread={unread} onLogout={logout} />}

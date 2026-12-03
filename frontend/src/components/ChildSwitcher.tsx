@@ -5,17 +5,18 @@ import { SegButton } from "@/components/ui/Pill";
 import { childLabel, childPath } from "@/lib/guardian";
 
 // Pages of one student keep that student in the address, so the choice survives a reload and needs no
-// global state: /students/{id}/… or, outside those pages (notifications), ?student={id}. Without either,
-// the first child.
+// global state: /students/{id}/… or, outside those pages (notifications), ?student={id}. An id that is
+// not one of the guardian's children (typed by hand) is never used; then the first child.
 export function useSelectedChildId(): string | undefined {
   const isGuardian = !!useActor()?.roles.includes("guardian");
   const match = useMatch({ path: "/students/:studentId", end: false });
   const [params] = useSearchParams();
   const children = useMyChildren(isGuardian);
   if (!isGuardian) return undefined;
-  return (
-    match?.params.studentId ?? params.get("student") ?? children.data?.[0]?.studentId ?? undefined
-  );
+  const ids = (children.data ?? []).map((child) => child.studentId);
+  const wanted = match?.params.studentId ?? params.get("student");
+  if (wanted && ids.includes(wanted)) return wanted;
+  return ids[0] ?? undefined;
 }
 
 // Guardians with more than one child switch between them here; the page stays the same.
