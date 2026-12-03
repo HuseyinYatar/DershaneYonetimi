@@ -11,6 +11,7 @@ import { StatStrip } from "@/components/ui/StatStrip";
 import { TableHead, TableRow, Td, Th } from "@/components/ui/Table";
 import { countByStatus, deadlineDayKeys, type Assignment } from "@/lib/assignments";
 import { formatDateLong, formatDeadline, formatRelativeDeadline } from "@/lib/format";
+import { studentPagePath } from "@/lib/guardian";
 import { assignmentBadge } from "@/lib/status/tasks";
 import { dateKey, weekDays, weekRangeLabel } from "@/lib/week";
 import {
@@ -22,14 +23,22 @@ import {
   LoaderCircle,
   Star,
 } from "lucide-react";
-import { Link, useSearchParams } from "react-router";
+import { Link, useParams, useSearchParams } from "react-router";
 
 const COLS = "grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[minmax(0,1fr)_130px_170px_90px]";
 const STATUSES = ["ASSIGNED", "OVERDUE", "SUBMITTED", "GRADED", "CANCELLED"] as const;
 // Only the first rows load their detail (score, feedback, late flag); keeps the request count under the gateway rate limit.
 const DETAIL_ROWS = 30;
 
-function Row({ row, withDetail }: { row: Assignment; withDetail: boolean }) {
+function Row({
+  row,
+  withDetail,
+  tasksPath,
+}: {
+  row: Assignment;
+  withDetail: boolean;
+  tasksPath: string;
+}) {
   const needsDetail = withDetail && (row.status === "SUBMITTED" || row.status === "GRADED");
   const detail = useAssignment(row.id, needsDetail).data;
   const badge = assignmentBadge(row.status!);
@@ -41,7 +50,7 @@ function Row({ row, withDetail }: { row: Assignment; withDetail: boolean }) {
     <TableRow cols={COLS} className="relative items-start gap-y-1 hover:bg-surface">
       <Td>
         <Link
-          to={`/tasks/${row.id}`}
+          to={`${tasksPath}/${row.id}`}
           className="block text-sm leading-5 font-medium after:absolute after:inset-0 hover:underline"
         >
           {row.taskTitle}
@@ -75,9 +84,13 @@ function Row({ row, withDetail }: { row: Assignment; withDetail: boolean }) {
   );
 }
 
+// A student's own tasks at /tasks, or a guardian's view of a child at /students/{id}/tasks.
 export function TasksPage() {
   const actor = useActor();
-  const assignments = useAssignments(actor?.id);
+  const { studentId = actor?.id ?? "" } = useParams();
+  const own = studentId === actor?.id;
+  const tasksPath = studentPagePath("tasks", studentId, actor?.id);
+  const assignments = useAssignments(studentId);
   const [params, setParams] = useSearchParams();
 
   const statusParam = params.get("status");
@@ -109,7 +122,7 @@ export function TasksPage() {
 
   return (
     <>
-      <PageHeader eyebrow={formatDateLong(now)} title="Görevlerim" />
+      <PageHeader eyebrow={formatDateLong(now)} title={own ? "Görevlerim" : "Görevler"} />
       <div className="mt-6">
         <StatStrip
           stats={[
@@ -157,10 +170,18 @@ export function TasksPage() {
             </div>
           ) : visible.length === 0 ? (
             <EmptyState
-              text={all.length === 0 ? "Henüz görevin yok." : "Bu süzgece uyan görev yok."}
+              text={
+                all.length > 0
+                  ? "Bu süzgece uyan görev yok."
+                  : own
+                    ? "Henüz görevin yok."
+                    : "Henüz görev yok."
+              }
             />
           ) : (
-            visible.map((row, i) => <Row key={row.id} row={row} withDetail={i < DETAIL_ROWS} />)
+            visible.map((row, i) => (
+              <Row key={row.id} row={row} withDetail={i < DETAIL_ROWS} tasksPath={tasksPath} />
+            ))
           )}
         </Card>
 
@@ -202,7 +223,7 @@ export function TasksPage() {
                   <span className="w-[3px] rounded-full bg-brand" />
                   <div className="min-w-0">
                     <Link
-                      to={`/tasks/${row.id}`}
+                      to={`${tasksPath}/${row.id}`}
                       className="text-sm leading-snug font-medium hover:underline"
                     >
                       {row.taskTitle}

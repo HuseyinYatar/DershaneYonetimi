@@ -1,36 +1,19 @@
 import { useNavigate } from "react-router";
 import { useMarkAllRead, useMarkRead, useNotifications } from "@/api/queries/notification";
 import { useActor } from "@/auth/useActor";
+import { useSelectedChildId } from "@/components/ChildSwitcher";
 import { Card } from "@/components/ui/Card";
 import { EmptyState, QueryError } from "@/components/ui/EmptyState";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { PillButton } from "@/components/ui/Pill";
 import { SkeletonRows } from "@/components/ui/Skeleton";
 import { formatDeadline } from "@/lib/format";
+import { notificationTarget } from "@/lib/notifications";
 import { cn } from "@/lib/utils";
-
-// The notification payload has no link field, so the destination is derived from the event type.
-// Exam notifications go to the results list (the e-mail link carries the exam id, the in-app item does not).
-export function notificationTarget(eventType: string, studentId: string): string | null {
-  switch (eventType) {
-    case "TaskAssigned":
-    case "TaskDueSoon":
-    case "TaskOverdue":
-    case "SubmissionGraded":
-      return "/tasks";
-    case "StudentAbsent":
-    case "StudentExcusedByTeacher":
-      return "/attendance";
-    case "ExamResultsPublished":
-    case "StudentResultAdded":
-      return `/students/${studentId}/results`;
-    default:
-      return null;
-  }
-}
 
 export function NotificationsPage() {
   const actor = useActor();
+  const studentId = useSelectedChildId() ?? actor?.id;
   const navigate = useNavigate();
   const notifications = useNotifications();
   const markRead = useMarkRead();
@@ -59,7 +42,9 @@ export function NotificationsPage() {
           <ul>
             {list.map((item) => {
               const unread = item.readAt === null;
-              const target = actor ? notificationTarget(item.eventType, actor.id) : null;
+              const target = studentId
+                ? notificationTarget(item.eventType, studentId, actor?.id)
+                : null;
               return (
                 <li key={item.id} className="border-t border-line first:border-t-0">
                   <button

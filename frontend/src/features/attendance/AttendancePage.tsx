@@ -1,5 +1,5 @@
-import { CalendarCheck, CalendarDays, CalendarX, Clock, UserX } from "lucide-react";
-import { useSearchParams } from "react-router";
+import { CalendarCheck, CalendarDays, CalendarX, Clock, Plus, UserX } from "lucide-react";
+import { useParams, useSearchParams } from "react-router";
 import { useAttendanceRecords, useAttendanceSummary } from "@/api/queries/attendance";
 import { useUserSubjectNames } from "@/api/queries/user";
 import { useActor } from "@/auth/useActor";
@@ -10,7 +10,7 @@ import { Card, CardHeader } from "@/components/ui/Card";
 import { EmptyState, QueryError } from "@/components/ui/EmptyState";
 import { MonthPicker } from "@/components/ui/MonthPicker";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { PillButton } from "@/components/ui/Pill";
+import { PillButton, PillLink } from "@/components/ui/Pill";
 import { GaugeSkeleton } from "@/components/ui/ChartSkeletons";
 import { SkeletonRows } from "@/components/ui/Skeleton";
 import { StatStrip } from "@/components/ui/StatStrip";
@@ -25,6 +25,7 @@ import {
   formatPercent,
   parseDateOnly,
 } from "@/lib/format";
+import { studentPagePath } from "@/lib/guardian";
 import { attendanceBadge } from "@/lib/status/attendance";
 import { dateKey } from "@/lib/week";
 
@@ -38,15 +39,18 @@ function monthRange(month: string) {
   return { from: dateKey(new Date(y, m - 1, 1)), to: dateKey(new Date(y, m, 0)) };
 }
 
+// A student's own records at /attendance, or a guardian's view of a child at /students/{id}/attendance.
 export function AttendancePage() {
   const actor = useActor();
+  const { studentId = actor?.id ?? "" } = useParams();
+  const own = studentId === actor?.id;
   const [params, setParams] = useSearchParams();
   const monthParam = params.get("month");
   const month = monthParam && MONTH.test(monthParam) ? monthParam : undefined;
   const range = month ? monthRange(month) : {};
 
-  const summary = useAttendanceSummary(actor?.id, range);
-  const records = useAttendanceRecords(actor?.id, range);
+  const summary = useAttendanceSummary(studentId, range);
+  const records = useAttendanceRecords(studentId, range);
   const subjectNames = useUserSubjectNames().data;
   const rate = attendanceRate(summary.data);
   const setMonth = (value: string | undefined) =>
@@ -85,6 +89,13 @@ export function AttendancePage() {
       <div className="mt-4 flex items-center gap-2">
         <MonthPicker value={month} onChange={setMonth} />
         {month && <PillButton onClick={() => setMonth(undefined)}>Tüm kayıtlar</PillButton>}
+        {/* Only guardians report excuses. */}
+        {!own && (
+          <PillLink to={studentPagePath("excuses", studentId, actor?.id)}>
+            <Plus size={16} strokeWidth={1.5} aria-hidden="true" />
+            Mazeret bildir
+          </PillLink>
+        )}
       </div>
 
       <div className="mt-4 grid items-start gap-4 lg:grid-cols-[360px_minmax(0,1fr)]">

@@ -37,6 +37,16 @@ export function useStudent(studentId: string, enabled = true) {
   });
 }
 
+// Guardians: the students linked to them. `enabled` keeps other roles from asking.
+export function useMyChildren(enabled = true) {
+  return useQuery({
+    queryKey: ["user", "my-children"],
+    enabled,
+    queryFn: () => unwrap(userApi.GET("/api/v1/me/children")),
+    staleTime: FIVE_MINUTES,
+  });
+}
+
 // Teachers: the classrooms they teach.
 export function useMyClassrooms(enabled = true) {
   return useQuery({

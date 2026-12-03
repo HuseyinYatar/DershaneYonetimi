@@ -2,15 +2,16 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useParams } from "react-router";
 import { useAssignment, useSubmitAssignment } from "@/api/queries/task";
 import { ApiError } from "@/api/problem";
+import { useActor } from "@/auth/useActor";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Card, CardTitle } from "@/components/ui/Card";
 import { QueryError } from "@/components/ui/EmptyState";
 import { Breadcrumb, PageHeader } from "@/components/ui/PageHeader";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { formatDeadline } from "@/lib/format";
+import { studentPagePath } from "@/lib/guardian";
 import { assignmentBadge } from "@/lib/status/tasks";
 
-const BACK = { label: "Görevlerim", to: "/tasks" };
 // shortcut: fixed pause, the gateway sends no Retry-After; use the header if it ever does.
 const RATE_LIMIT_COOLDOWN_MS = 10_000;
 
@@ -83,15 +84,22 @@ function SubmissionForm({
   );
 }
 
+// The student submits here; a guardian (at /students/{id}/tasks/{assignmentId}) only reads.
 export function TaskDetailPage() {
-  const { assignmentId = "" } = useParams();
+  const actor = useActor();
+  const { assignmentId = "", studentId = actor?.id ?? "" } = useParams();
+  const own = studentId === actor?.id;
+  const back = {
+    label: own ? "Görevlerim" : "Görevler",
+    to: studentPagePath("tasks", studentId, actor?.id),
+  };
   const assignment = useAssignment(assignmentId);
   const data = assignment.data;
 
   if (assignment.isError) {
     return (
       <>
-        <PageHeader breadcrumb={<Breadcrumb parent={BACK} current="Görev" />} title="Görev" />
+        <PageHeader breadcrumb={<Breadcrumb parent={back} current="Görev" />} title="Görev" />
         <QueryError error={assignment.error} className="py-16" />
       </>
     );
@@ -99,7 +107,7 @@ export function TaskDetailPage() {
   if (!data) {
     return (
       <>
-        <PageHeader breadcrumb={<Breadcrumb parent={BACK} current="…" />} title="Görev" />
+        <PageHeader breadcrumb={<Breadcrumb parent={back} current="…" />} title="Görev" />
         <div role="status" aria-label="Yükleniyor" className="mt-6 flex flex-col gap-4">
           <Skeleton className="h-32" />
           <Skeleton className="h-64" />
@@ -116,7 +124,7 @@ export function TaskDetailPage() {
   return (
     <>
       <PageHeader
-        breadcrumb={<Breadcrumb parent={BACK} current={data.taskTitle ?? "Görev"} />}
+        breadcrumb={<Breadcrumb parent={back} current={data.taskTitle ?? "Görev"} />}
         eyebrow={data.dueAt ? `Son teslim ${formatDeadline(new Date(data.dueAt))}` : undefined}
         title={data.taskTitle ?? "Görev"}
       />
@@ -152,12 +160,18 @@ export function TaskDetailPage() {
               {submission.late && " · geç teslim"}
             </p>
           )}
-          <SubmissionForm
-            key={`${data.id}-${submission?.submittedAt ?? ""}`}
-            assignmentId={assignmentId}
-            existing={submission?.description ?? ""}
-            locked={locked}
-          />
+          {own ? (
+            <SubmissionForm
+              key={`${data.id}-${submission?.submittedAt ?? ""}`}
+              assignmentId={assignmentId}
+              existing={submission?.description ?? ""}
+              locked={locked}
+            />
+          ) : (
+            <p className="mt-4 text-sm leading-relaxed whitespace-pre-wrap">
+              {submission?.description || (submission ? "Açıklama yok." : "Henüz teslim edilmedi.")}
+            </p>
+          )}
         </Card>
       </div>
     </>

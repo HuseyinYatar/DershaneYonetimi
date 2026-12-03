@@ -12,7 +12,7 @@ import { PillButton, SegButton } from "@/components/ui/Pill";
 import { useConfirm } from "@/lib/useConfirm";
 import { SkeletonRows } from "@/components/ui/Skeleton";
 import { TableHead, TableRow, Td, Th } from "@/components/ui/Table";
-import { formatDayMonth, parseDateOnly } from "@/lib/format";
+import { formatExcuseRange } from "@/lib/excuseForm";
 import { excuseBadge } from "@/lib/status/attendance";
 import { fullName, userPath } from "@/lib/userForm";
 
@@ -29,11 +29,6 @@ const FILTERS: { label: string; value: ExcuseStatus | undefined }[] = [
   { label: "Reddedilen", value: "REJECTED" },
   { label: "Tümü", value: undefined },
 ];
-
-const range = (from?: string, to?: string) => {
-  const start = formatDayMonth(parseDateOnly(from ?? ""));
-  return from === to ? start : `${start} – ${formatDayMonth(parseDateOnly(to ?? ""))}`;
-};
 
 export function ExcusesPage() {
   const [status, setStatus] = useState<ExcuseStatus | undefined>("PENDING");
@@ -117,10 +112,12 @@ export function ExcusesPage() {
                     {names.get(excuse.studentId) ?? "Öğrenci"}
                   </Link>
                   <div className="text-[13px] text-dim md:hidden">
-                    {range(excuse.fromDate, excuse.toDate)}
+                    {formatExcuseRange(excuse.fromDate, excuse.toDate)}
                   </div>
                 </Td>
-                <Td className="hidden text-sm md:block">{range(excuse.fromDate, excuse.toDate)}</Td>
+                <Td className="hidden text-sm md:block">
+                  {formatExcuseRange(excuse.fromDate, excuse.toDate)}
+                </Td>
                 <Td className="hidden text-sm md:block">{excuse.reason}</Td>
                 <Td className="hidden md:block">
                   <StatusBadge tone={badge.tone} label={badge.label} size="sm" />

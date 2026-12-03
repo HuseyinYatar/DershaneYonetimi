@@ -102,6 +102,7 @@ export function useTakeAttendance(sessionId: string) {
 
 type Schemas = components["schemas"];
 type ExcuseStatus = NonNullable<Schemas["ExcuseResponse"]["status"]>;
+type RequestExcuseRequest = Schemas["RequestExcuseRequest"];
 
 // Branch admins: every session of the branch in a date range (the service defaults the branch).
 export const branchSessionsQuery = (range: Required<DateRange>) => ({
@@ -429,6 +430,35 @@ export function useExcuses(status: ExcuseStatus | undefined, page: number, size:
       ),
     placeholderData: (previous) => previous,
   });
+}
+
+// shortcut: one page of 50, newest first by date. A guardian reports few excuses per child; add paging
+// if that changes.
+export function useGuardianExcuses(studentId: string) {
+  return useQuery({
+    queryKey: ["attendance", "guardian-excuses", studentId],
+    queryFn: () =>
+      unwrap(
+        attendanceApi.GET("/api/v1/excuses", {
+          params: { query: { studentId, pageable: { size: 50 } } },
+        }),
+      ),
+    select: (page) =>
+      [...(page.content ?? [])].sort((a, b) => (b.fromDate ?? "").localeCompare(a.fromDate ?? "")),
+  });
+}
+
+export function useRequestExcuse() {
+  return useAttendanceMutation(
+    ({ body, idempotencyKey }: { body: RequestExcuseRequest; idempotencyKey: string }) =>
+      unwrap(
+        attendanceApi.POST("/api/v1/excuses", {
+          params: { header: { "Idempotency-Key": idempotencyKey } },
+          body,
+        }),
+      ),
+    "Mazeret bildirildi.",
+  );
 }
 
 export function useDecideExcuse() {
