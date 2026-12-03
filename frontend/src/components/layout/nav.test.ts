@@ -63,11 +63,10 @@ describe("navForRoles", () => {
   it("gives guardians the selected child's pages and their notifications", () => {
     const items = navForRoles(["guardian"], "g-1", "c-1");
     expect(items.map((item) => [item.label, item.to, item.tab])).toEqual([
-      ["Özet", "/students/c-1", true],
+      ["Ana sayfa", "/students/c-1", true],
       ["Denemeler", "/students/c-1/results", true],
-      ["Görevler", "/students/c-1/tasks", true],
       ["Yoklama", "/students/c-1/attendance", true],
-      ["Mazeretler", "/students/c-1/excuses", false],
+      ["Mazeretler", "/students/c-1/excuses", true],
       ["Bildirimler", "/notifications?student=c-1", false],
     ]);
     expect(items.find((item) => item.badge)?.label).toBe("Bildirimler");

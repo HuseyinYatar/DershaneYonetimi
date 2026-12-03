@@ -87,7 +87,7 @@ export function App() {
           >
             <Route path="notifications" element={<NotificationsPage />} />
           </Route>
-          {/* A guardian opens the child's pages under /students/{id}; the student's own are at /tasks … */}
+          {/* A guardian opens the child's pages under /students/{id}; the student's own are at /attendance. */}
           <Route
             element={
               <RequireRole roles={["guardian"]}>
@@ -95,8 +95,6 @@ export function App() {
               </RequireRole>
             }
           >
-            <Route path="students/:studentId/tasks" element={<TasksPage />} />
-            <Route path="students/:studentId/tasks/:assignmentId" element={<TaskDetailPage />} />
             <Route path="students/:studentId/attendance" element={<AttendancePage />} />
             <Route path="students/:studentId/excuses" element={<GuardianExcusesPage />} />
           </Route>

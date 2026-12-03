@@ -15,7 +15,8 @@ export function notificationTarget(
     case "TaskDueSoon":
     case "TaskOverdue":
     case "SubmissionGraded":
-      return studentPagePath("tasks", studentId, viewerId);
+      // Guardians get TaskOverdue but have no task pages: the notification only informs.
+      return studentId === viewerId ? "/tasks" : null;
     case "StudentAbsent":
     case "StudentExcusedByTeacher":
       return studentPagePath("attendance", studentId, viewerId);

@@ -8,18 +8,18 @@ export function childLabel(child: Child): string {
   return child.gradeLevel ? `${name} · ${child.gradeLevel}. sınıf` : name;
 }
 
-// A student opens their own task and attendance pages at /tasks and /attendance; a guardian opens the
-// child's pages under /students/{id}, so the child stays in the address.
+// A student opens their own attendance page at /attendance; a guardian opens the child's pages under
+// /students/{id}, so the child stays in the address.
 export function studentPagePath(
-  page: "tasks" | "attendance" | "excuses",
+  page: "attendance" | "excuses",
   studentId: string,
   viewerId: string | undefined,
 ): string {
   return studentId === viewerId ? `/${page}` : `/students/${studentId}/${page}`;
 }
 
-// The same page for another child. Keeps the section (results, tasks …) and drops what is below it,
-// which belonged to the previous child (an exam, an assignment). Outside /students (notifications) the
+// The same page for another child. Keeps the section (results, attendance …) and drops what is below it,
+// which belonged to the previous child (an exam). Outside /students (notifications) the
 // path stays and the choice moves to ?student=.
 export function childPath(pathname: string, nextId: string): string {
   const match = /^\/students\/[^/]+(\/[^/]+)?/.exec(pathname);

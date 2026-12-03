@@ -9,7 +9,7 @@ describe("notificationTarget", () => {
   });
 
   it("opens the selected child's pages for a guardian", () => {
-    expect(notificationTarget("TaskOverdue", "c-1", "g-1")).toBe("/students/c-1/tasks");
+    expect(notificationTarget("TaskOverdue", "c-1", "g-1")).toBeNull();
     expect(notificationTarget("StudentExcusedByTeacher", "c-1", "g-1")).toBe(
       "/students/c-1/attendance",
     );

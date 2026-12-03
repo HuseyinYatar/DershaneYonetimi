@@ -64,14 +64,13 @@ export function navForRoles(roles: Role[], userId: string, childId?: string): Na
       badge: true,
     };
     if (!childId)
-      return [{ label: "Özet", to: "/", icon: LayoutDashboard, tab: true }, notifications];
+      return [{ label: "Ana sayfa", to: "/", icon: LayoutDashboard, tab: true }, notifications];
     const child = `/students/${childId}`;
     return [
-      { label: "Özet", to: child, icon: LayoutDashboard, tab: true },
+      { label: "Ana sayfa", to: child, icon: LayoutDashboard, tab: true },
       { label: "Denemeler", to: `${child}/results`, icon: FileText, tab: true, prefix: true },
-      { label: "Görevler", to: `${child}/tasks`, icon: ListChecks, tab: true, prefix: true },
       { label: "Yoklama", to: `${child}/attendance`, icon: CalendarCheck, tab: true },
-      { label: "Mazeretler", to: `${child}/excuses`, icon: FileCheck, tab: false },
+      { label: "Mazeretler", to: `${child}/excuses`, icon: FileCheck, tab: true },
       notifications,
     ];
   }

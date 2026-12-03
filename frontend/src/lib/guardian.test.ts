@@ -16,12 +16,11 @@ describe("childLabel", () => {
 
 describe("studentPagePath", () => {
   it("keeps a student's own pages at the short paths", () => {
-    expect(studentPagePath("tasks", "s-1", "s-1")).toBe("/tasks");
     expect(studentPagePath("attendance", "s-1", "s-1")).toBe("/attendance");
   });
 
   it("puts a child's pages under the child's id for a guardian", () => {
-    expect(studentPagePath("tasks", "c-1", "g-1")).toBe("/students/c-1/tasks");
+    expect(studentPagePath("attendance", "c-1", "g-1")).toBe("/students/c-1/attendance");
     expect(studentPagePath("excuses", "c-1", "g-1")).toBe("/students/c-1/excuses");
   });
 });
@@ -29,12 +28,11 @@ describe("studentPagePath", () => {
 describe("childPath", () => {
   it("opens the same section for the other child", () => {
     expect(childPath("/students/c-1", "c-2")).toBe("/students/c-2");
-    expect(childPath("/students/c-1/tasks", "c-2")).toBe("/students/c-2/tasks");
+    expect(childPath("/students/c-1/attendance", "c-2")).toBe("/students/c-2/attendance");
   });
 
   it("drops what belonged to the previous child", () => {
     expect(childPath("/students/c-1/results/m-9", "c-2")).toBe("/students/c-2/results");
-    expect(childPath("/students/c-1/tasks/a-3", "c-2")).toBe("/students/c-2/tasks");
   });
 
   it("keeps other pages and moves the choice into the query", () => {
