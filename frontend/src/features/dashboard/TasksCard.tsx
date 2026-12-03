@@ -7,31 +7,22 @@ import { PillLink } from "@/components/ui/Pill";
 import { SkeletonRows } from "@/components/ui/Skeleton";
 import { TableHead, TableRow, Td, Th } from "@/components/ui/Table";
 import { useAssignments } from "@/api/queries/task";
-import { useActor } from "@/auth/useActor";
 import { upcomingOrOverdue } from "@/lib/assignments";
 import { formatDeadline } from "@/lib/format";
-import { studentPagePath } from "@/lib/guardian";
 import { assignmentBadge } from "@/lib/status/tasks";
-import { cn } from "@/lib/utils";
 
 const COLS = "grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_130px_170px]";
 
-// The student's own card, or a guardian's view of the child (the same list, other wording and links).
-export function TasksCard({ studentId, className }: { studentId: string; className?: string }) {
-  const viewerId = useActor()?.id;
-  const own = viewerId === studentId;
+export function TasksCard({ studentId }: { studentId: string }) {
   const assignments = useAssignments(studentId);
   const rows = upcomingOrOverdue(assignments.data ?? []);
-  const tasksPath = studentPagePath("tasks", studentId, viewerId);
 
   return (
-    <Card
-      className={cn("overflow-hidden lg:col-span-2 wide:col-start-1 wide:row-start-2", className)}
-    >
+    <Card className="overflow-hidden lg:col-span-2 wide:col-start-1 wide:row-start-2">
       <CardHeader
-        title={own ? "Görevlerim" : "Görevler"}
+        title="Görevlerim"
         className="px-5 pt-5 pb-4"
-        action={<PillLink to={tasksPath}>Tümünü gör</PillLink>}
+        action={<PillLink to="/tasks">Tümünü gör</PillLink>}
       />
       <TableHead cols={COLS}>
         <Th icon={FileText}>Görev</Th>
@@ -49,7 +40,7 @@ export function TasksCard({ studentId, className }: { studentId: string; classNa
           <SkeletonRows rows={3} />
         </div>
       ) : rows.length === 0 ? (
-        <EmptyState text={own ? "Bekleyen görevin yok." : "Bekleyen görev yok."} />
+        <EmptyState text="Bekleyen görevin yok." />
       ) : (
         rows.map((row) => {
           const badge = assignmentBadge(row.status!);
@@ -58,7 +49,7 @@ export function TasksCard({ studentId, className }: { studentId: string; classNa
             <TableRow key={row.id} cols={COLS} className="relative gap-y-1 hover:bg-surface">
               <Td>
                 <Link
-                  to={`${tasksPath}/${row.id}`}
+                  to={`/tasks/${row.id}`}
                   className="block text-sm leading-snug font-medium after:absolute after:inset-0 hover:underline"
                 >
                   {row.taskTitle}
