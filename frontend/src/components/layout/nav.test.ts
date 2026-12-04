@@ -60,8 +60,26 @@ describe("navForRoles", () => {
     ]);
   });
 
-  it("returns nothing for roles without screens yet", () => {
-    expect(navForRoles(["guardian"], "g-1")).toEqual([]);
+  it("gives guardians the selected child's pages and their notifications", () => {
+    const items = navForRoles(["guardian"], "g-1", "c-1");
+    expect(items.map((item) => [item.label, item.to, item.tab])).toEqual([
+      ["Ana sayfa", "/students/c-1", true],
+      ["Denemeler", "/students/c-1/results", true],
+      ["Yoklama", "/students/c-1/attendance", true],
+      ["Mazeretler", "/students/c-1/excuses", true],
+      ["Bildirimler", "/notifications?student=c-1", false],
+    ]);
+    expect(items.find((item) => item.badge)?.label).toBe("Bildirimler");
+  });
+
+  it("gives a guardian without a linked child the home page and notifications only", () => {
+    expect(navForRoles(["guardian"], "g-1").map((item) => item.to)).toEqual([
+      "/",
+      "/notifications",
+    ]);
+  });
+
+  it("returns nothing for roles without screens", () => {
     expect(navForRoles([], "x")).toEqual([]);
   });
 });

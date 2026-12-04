@@ -4,6 +4,8 @@ import { Link, NavLink, Outlet } from "react-router";
 import { useUnreadCount } from "@/api/queries/notification";
 import { useActor } from "@/auth/useActor";
 import { useLogout } from "@/auth/useLogout";
+import { ChildSwitcher, useSelectedChildId } from "@/components/ChildSwitcher";
+import { StudentRouteGuard } from "@/components/StudentRouteGuard";
 import { cn } from "@/lib/utils";
 import { HeaderActions } from "./HeaderActions";
 import { navForRoles, type NavItem } from "./nav";
@@ -155,8 +157,11 @@ function TabBar({
 export function AppShell() {
   const actor = useActor();
   const logout = useLogout();
-  const unread = useUnreadCount(!!actor?.roles.includes("student")).data ?? 0;
-  const items = actor ? navForRoles(actor.roles, actor.id) : [];
+  // Students and guardians are notified; teachers and admins are not.
+  const notified = !!actor?.roles.some((role) => role === "student" || role === "guardian");
+  const unread = useUnreadCount(notified).data ?? 0;
+  const childId = useSelectedChildId();
+  const items = actor ? navForRoles(actor.roles, actor.id, childId) : [];
   const home = actor && items.length > 0 ? items[0].to : "/";
 
   return (
@@ -193,7 +198,10 @@ export function AppShell() {
             </Link>
             <HeaderActions />
           </div>
-          <Outlet />
+          <StudentRouteGuard>
+            <ChildSwitcher />
+            <Outlet />
+          </StudentRouteGuard>
         </main>
       </div>
       {items.length > 0 && <TabBar items={items} unread={unread} onLogout={logout} />}
