@@ -86,7 +86,7 @@ export function AttendancePage() {
         />
       </div>
 
-      <div className="mt-4 flex items-center gap-2">
+      <div className="mt-4 flex flex-wrap items-center gap-2">
         <MonthPicker value={month} onChange={setMonth} />
         {month && <PillButton onClick={() => setMonth(undefined)}>Tüm kayıtlar</PillButton>}
         {/* Only guardians report excuses. */}
