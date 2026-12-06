@@ -17,7 +17,7 @@ locals {
   oidc_issuer = "https://${local.oidc_bucket}.s3.${local.region}.amazonaws.com"
   oidc_host   = trimprefix(local.oidc_issuer, "https://")
 
-  # Service account per role: the application services in their namespace, plus External Secrets.
+  # Service account per role: the application services in their namespace, plus External Secrets and Loki.
   irsa_roles = local.irsa ? merge(
     { for service, _ in local.service_policies : service => {
       namespace       = var.k8s_namespace
@@ -28,6 +28,11 @@ locals {
       namespace       = "external-secrets"
       service_account = "external-secrets"
       policy_arn      = aws_iam_policy.external_secrets.arn
+    } },
+    { loki = {
+      namespace       = "monitoring"
+      service_account = "loki"
+      policy_arn      = aws_iam_policy.loki.arn
     } },
   ) : {}
 }

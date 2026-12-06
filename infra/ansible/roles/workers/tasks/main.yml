@@ -25,3 +25,34 @@
       args:
         creates: /etc/kubernetes/kubelet.conf
       no_log: true
+
+# The monitoring node (inventory: monitoring_node=true, written by Terraform) runs only the monitoring
+# pods: they select it by the label and tolerate the taint, everything else stays off it. kubeadm join
+# cannot set a taint on its command line, so both are set right after the join, from the control plane.
+# A pod scheduled in the seconds between join and taint stays there; on a new cluster the applications
+# arrive later through Argo CD.
+- name: Label and taint the monitoring node
+  when: monitoring_node | default(false) | bool
+  delegate_to: "{{ groups['control_plane'][0] }}"
+  environment:
+    KUBECONFIG: "{{ kubeconfig_admin }}"
+  block:
+    - name: Read the node's labels and taints
+      ansible.builtin.command: kubectl get node {{ inventory_hostname }} -o json
+      register: workers_node
+      changed_when: false
+
+    - name: Label the node role=monitoring
+      ansible.builtin.command: kubectl label node {{ inventory_hostname }} role=monitoring --overwrite
+      when: (workers_node.stdout | from_json).metadata.labels.role | default('') != 'monitoring'
+      changed_when: true
+
+    - name: Taint the node dedicated=monitoring:NoSchedule
+      ansible.builtin.command: kubectl taint node {{ inventory_hostname }} dedicated=monitoring:NoSchedule --overwrite
+      when: >-
+        (workers_node.stdout | from_json).spec.taints | default([])
+        | selectattr('key', 'equalto', 'dedicated')
+        | selectattr('value', 'equalto', 'monitoring')
+        | selectattr('effect', 'equalto', 'NoSchedule')
+        | list | length == 0
+      changed_when: true

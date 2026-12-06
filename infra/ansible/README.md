@@ -40,7 +40,7 @@ Playbook tekrar çalıştırılabilir. Her adım önce mevcut duruma bakar, yaln
 |---|---|---|---|
 | 1 | `node_prep` | tüm node'lar | hostname, swap kapatma, kernel modülleri ve sysctl, containerd (systemd cgroup), kubelet/kubeadm/kubectl (hold), ecr-credential-provider, cp'ye AWS CLI |
 | 2 | `control_plane` | cp | Secret şifreleme anahtarı (Secrets Manager'dan geri alınır, yoksa üretilip oraya yazılır) ve `EncryptionConfiguration`, `kubeadm init` (yalnızca ilk sefer), `keys.json`'ın OIDC bucket'ına yüklenmesi (IRSA), admin kubeconfig'in Secrets Manager'a yazılması |
-| 3 | `workers` | w1, w2 | Henüz katılmamış worker için join komutu üretilir ve `kubeadm join` çalışır |
+| 3 | `workers` | w1, w2, mon | Henüz katılmamış worker için join komutu üretilir ve `kubeadm join` çalışır. İzleme node'una (envanterde `monitoring_node=true`) katılımdan sonra `role=monitoring` etiketi ve `dedicated=monitoring:NoSchedule` taint'i verilir (eksikse) |
 | 4 | `cni` | cp | Calico (Tigera operator, `192.168.0.0/16`, VXLANCrossSubnet); bütün node'lar Ready olana kadar bekler |
 | 5 | `etcd_backup` | cp | Günlük etcd snapshot'ı S3'e (systemd timer; ayrıca her açılıştan 10 dk sonra) |
 | 6 | `argocd` | cp | Helm, Argo CD ve root Application (`k8s/apps`'i izler) |
@@ -81,4 +81,5 @@ infra/ansible/
 - Tek control plane: cp kapanırsa kümeye değişiklik yapılamaz (çalışan pod'lar çalışmaya devam eder).
 - `kubeadm-config.yaml` yalnızca ilk `kubeadm init`'te okunur. Sonradan değiştirilirse (ör. yeni bir sertifika adresi) çalışan kümeye kendiliğinden uygulanmaz.
 - Kubernetes sürüm yükseltmesi (`kubeadm upgrade`) bu playbook'ta yok.
+- İzleme node'unun taint'i `kubeadm join`'den birkaç saniye sonra konur (join komut satırı taint almıyor). Bu arada bir pod oraya yerleşirse orada kalır; yeni kurulan kümede uygulama pod'ları daha sonra ArgoCD ile geldiği için pratikte olmuyor.
 - Host anahtarları bir oturum boyunca doğrulanır (`accept-new`); `inventory.sh` her oturumda listeyi sıfırlar, çünkü worker IP'leri değişir.

@@ -178,6 +178,33 @@ docker compose -f local/docker-compose.yml exec -T keycloak bash -c '
 Var olan `dershane-swagger` istemcisi atlandığı için `http://localhost:8004/docs/*` adresini Keycloak
 konsolunda (Clients → dershane-swagger → Valid redirect URIs ve Web origins) elle ekle.
 
+## İzleme (Prometheus, Loki, Alloy, Grafana)
+
+Kümedeki izleme yığınının (`k8s/platform/monitoring`, `loki`, `alloy`) yerel karşılığı. Aynı imaj sürümleri, aynı
+panolar (`k8s/platform/monitoring/dashboards`) ve aynı log işleme adımları kullanılır; kümeye göndermeden önce
+pano ve sorgular burada denenir.
+
+```bash
+local/up.sh --observability        # servisler + izleme
+```
+
+| Ne | Adres | Giriş |
+|---|---|---|
+| Grafana | http://localhost:3001 (3000 frontend'in) | `admin` / `admin` |
+| Prometheus hedefleri | http://localhost:9090/targets | — |
+| Alloy (log hattının şeması) | http://localhost:12345 | — |
+| Loki API | http://localhost:3100 | — |
+
+Grafana'da: **Dashboards → Dershane → Servisler: genel bakış**, ya da **Explore**'da veri kaynağı seçip sorgu:
+- Prometheus: `up` (1 okunuyor, 0 okunamıyor), `rate(file_uploads_total[5m])`
+- Loki: `{app="file"}`, `{level=~"WARN|WARNING|ERROR"}`, `{app="user"} |= "Rejected"`
+
+Kümeden farkları: Prometheus'un hedefleri `observability/prometheus/prometheus.yml`'de elle yazılı (kümede
+PodMonitor'lar); Alloy logları dosyadan değil Docker soketinden okur (`observability/alloy/config.alloy`); Loki
+S3 yerine `loki-data` volume'unu kullanır. Log işleme adımı (seviye etiketi) iki yerde aynıdır; birini
+değiştirirsen ötekini de değiştir. Pano Grafana'da düzenlenip JSON olarak dışa aktarılır ve
+`k8s/platform/monitoring/dashboards/` altına yazılır; dosyadan gelen pano arayüzden kaydedilemez.
+
 ## Port çakışması
 
 Bilgisayarında başka bir PostgreSQL 5432'yi kullanıyorsa `local/.env` (git'e girmez) oluştur:

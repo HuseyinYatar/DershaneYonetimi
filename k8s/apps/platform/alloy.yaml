@@ -1,0 +1,31 @@
+# Alloy: one pod per application worker, ships our services' log lines to Loki. Wave 7: Loki is up first.
+# Lines written before Alloy starts are still on the node's disk, so most of them are read anyway.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: alloy
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "7"
+spec:
+  project: default
+  sources:
+    - repoURL: https://grafana.github.io/helm-charts
+      chart: alloy
+      targetRevision: 1.16.0
+      helm:
+        releaseName: alloy
+        valueFiles:
+          - $values/k8s/platform/alloy/values.yaml
+    - repoURL: https://github.com/HuseyinYatar/DershaneYonetimi.git
+      targetRevision: main
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

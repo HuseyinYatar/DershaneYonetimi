@@ -49,6 +49,7 @@ worker:
   enabled: false
   command: []
   env: {}                     # added to (and overriding) env for the worker only
+  metricsPort: 9100           # prometheus_client's own HTTP server in the worker (WORKER_METRICS_PORT)
   livenessCommand: []
   resources:
     requests: { cpu: 100m, memory: 384Mi }

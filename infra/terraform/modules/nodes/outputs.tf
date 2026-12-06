@@ -6,8 +6,14 @@ output "control_plane_private_ip" {
   value = aws_instance.this[var.control_plane_key].private_ip
 }
 
-output "worker_instance_ids" {
-  value = [for key, node in aws_instance.this : node.id if var.nodes[key].role == "worker"]
+output "ingress_instance_ids" {
+  description = "Workers behind the NLB. The monitoring node is left out: it runs no Traefik and takes no user traffic."
+  value       = [for key, node in aws_instance.this : node.id if var.nodes[key].role == "worker" && !var.nodes[key].monitoring]
+}
+
+output "instance_ids" {
+  description = "Every node by host name (CloudWatch status alarms)."
+  value       = { for key, node in aws_instance.this : key => node.id }
 }
 
 output "nodes" {
@@ -31,7 +37,8 @@ output "ansible_inventory" {
     ["[control_plane]"],
     [for key, node in aws_instance.this : "${key} ansible_host=${aws_eip.control_plane.public_ip} private_ip=${node.private_ip}" if key == var.control_plane_key],
     ["", "[workers]"],
-    [for key, node in aws_instance.this : "${key} ansible_host=${node.public_ip} private_ip=${node.private_ip}" if key != var.control_plane_key],
+    # monitoring_node=true: the workers role labels and taints this node after it joins.
+    [for key, node in aws_instance.this : "${key} ansible_host=${node.public_ip} private_ip=${node.private_ip}${var.nodes[key].monitoring ? " monitoring_node=true" : ""}" if key != var.control_plane_key],
     ["", "[all:vars]", "ansible_user=ubuntu", ""],
   ))
 }

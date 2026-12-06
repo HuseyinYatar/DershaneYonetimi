@@ -1,0 +1,24 @@
+# Our monitoring objects; the monitoring Application applies them next to the kube-prometheus-stack chart.
+# values.yaml is not listed: it is the chart's value file, not a Kubernetes object.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: monitoring
+resources:
+  - grafana-admin.yaml
+  - podmonitors.yaml
+  - rules.yaml
+  - networkpolicy.yaml
+# Dashboards: the JSON files become ConfigMaps labelled grafana_dashboard=1; Grafana's sidecar loads them
+# into the "Dershane" folder. A dashboard is designed in Grafana, exported as JSON and committed here;
+# a provisioned dashboard cannot be saved from the UI.
+configMapGenerator:
+  - name: dashboard-services
+    files:
+      - dashboards/services-overview.json
+    options:
+      labels:
+        grafana_dashboard: "1"
+      annotations:
+        grafana_folder: Dershane
+generatorOptions:
+  disableNameSuffixHash: true

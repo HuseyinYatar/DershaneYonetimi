@@ -108,6 +108,10 @@ spec:
           image: {{ include "service.image" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           command: {{- toYaml (required "worker.command is required" .Values.worker.command) | nindent 12 }}
+          ports:
+            # Prometheus finds the worker's /metrics by this name (k8s/platform/monitoring/podmonitors.yaml).
+            - name: metrics
+              containerPort: {{ .Values.worker.metricsPort }}
           envFrom:
             {{- include "service.envFrom" . | nindent 12 }}
           env:

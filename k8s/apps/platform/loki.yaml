@@ -1,0 +1,32 @@
+# Loki: stores the services' logs (S3) and answers Grafana's log queries. Runs on the monitoring node.
+# Wave 6: after the application (services 3, bootstrap 4, demo-seed 5), so a monitoring failure never
+# holds back the application's installation.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: loki
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "6"
+spec:
+  project: default
+  sources:
+    - repoURL: https://grafana-community.github.io/helm-charts
+      chart: loki
+      targetRevision: 21.6.5
+      helm:
+        releaseName: loki
+        valueFiles:
+          - $values/k8s/platform/loki/values.yaml
+    - repoURL: https://github.com/HuseyinYatar/DershaneYonetimi.git
+      targetRevision: main
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

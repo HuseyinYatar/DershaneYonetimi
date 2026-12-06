@@ -17,14 +17,14 @@ infra/terraform/
 │   ├── events/           SNS topic, SQS kuyruk, DLQ
 │   ├── storage/          S3 bucket'ları (optik dosyalar, etcd yedeği)
 │   ├── network/          VPC, public/private subnet, security group'lar (NAT yok)
-│   ├── nodes/            cp + worker EC2 (boş Ubuntu), control plane EIP
+│   ├── nodes/            cp + worker'lar + izleme node'u (mon) EC2 (boş Ubuntu), control plane EIP
 │   ├── iam/              node rolleri, servis izinleri, IRSA (OIDC bucket'ı, servis rolleri)
 │   ├── registry/         ECR repoları, GitHub'dan push rolü
 │   ├── database/         RDS PostgreSQL 17, servis başına DB secret'ı
 │   ├── cache/            ElastiCache Redis (TLS + AUTH)
 │   ├── edge/             NLB ve sabit Elastic IP
 │   ├── email/            SES alan adı kimliği, SMTP secret'ı
-│   └── monitoring/       DLQ alarmları, alarm topic'i
+│   └── monitoring/       DLQ alarmları, node durum alarmları (StatusCheckFailed), alarm topic'i
 └── tests/                terraform test (sahte provider, AWS gerekmez)
 ```
 
@@ -113,13 +113,15 @@ Sunucular boş Ubuntu olarak açılır. Node hazırlığı (swap, kernel ayarlar
 
 | Çıktı | Ansible'da kullanıldığı yer |
 |---|---|
-| `ansible_inventory` | `inventory.sh` → `inventory.ini` (sunucular ve IP'leri) |
+| `ansible_inventory` | `inventory.sh` → `inventory.ini` (sunucular ve IP'leri; izleme node'u `monitoring_node=true` ile işaretli) |
 | `control_plane_public_ip` | API server sertifikası (`certSANs`) ve laptop kubeconfig'i |
 | `oidc_issuer` | kube-apiserver `--service-account-issuer` / `--service-account-jwks-uri` (IRSA) |
 | `oidc_bucket` | `keys.json`'ın yüklendiği bucket |
 | `bucket_names["etcd-backups"]` | etcd snapshot'larının yüklendiği bucket |
 
 Sürümler (Kubernetes, ecr-credential-provider, Calico, Helm, Argo CD) Terraform'da değil, `infra/ansible/group_vars/all/main.yml`'dedir. Değişince sunucu yeniden yaratılmaz; `ansible-playbook site.yml` mevcut node'lara uygular.
+
+**İzleme node'u (`mon`):** worker olarak katılır (`Role=worker` etiketi, worker IAM profili; `power.sh` onu da açıp kapatır), sabit IP'si worker'lardan sonra gelir (`10.0.1.13`), tipi `monitoring_instance_type` (varsayılan `c7i-flex.large`; 4 GiB dar gelirse `m7i-flex.large`). NLB'nin arkasında değildir. Loki için `loki-logs` bucket'ı ve `monitoring:loki` servis hesabına güvenen IRSA rolü (`dershane-prod-loki`) açılır; her node için CloudWatch durum alarmı (`StatusCheckFailed`, 3 dakika) `alert_email`'e gider. Durdurulmuş node veri göndermediği için alarm vermez.
 
 Diğer ayarlar:
 - **Traefik:** Helm değerleri `service.type: NodePort`, `ports.web.nodePort: 30080`, `ports.websecure.nodePort: 30443` olmalı (NLB target group'larıyla aynı).
@@ -134,6 +136,7 @@ Diğer ayarlar:
 | `dershane/redis` | `password` (AUTH token) | Terraform (write-only) |
 | `dershane/endpoints` | `rds_host`, `redis_host`: veri depolarının iç adresleri (parola değil; k8s/ Git'te adres tutmasın diye) | Terraform (`endpoints.tf`) |
 | `dershane/notification/smtp` | SES SMTP sunucusu, kullanıcı adı, şifre | Terraform (IAM access key'den türer, state'te bulunur) |
+| `dershane/grafana/admin` | `value`: Grafana'nın `admin` parolası | Terraform (`app-secrets.tf`, write-only) |
 | `dershane/cluster/kubeconfig` | boş açılır; admin kubeconfig | control plane (Ansible `control_plane` rolü) |
 | `dershane/cluster/etcd-encryption-key` | boş açılır; kube-apiserver'ın Secret'ları etcd'de şifrelediği anahtar (32 bayt, base64) | control plane (Ansible `control_plane` rolü, `kubeadm init`'ten önce) |
 

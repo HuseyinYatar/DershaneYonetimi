@@ -41,7 +41,7 @@ Kurallar:
 
 Yönetilen EKS yerine kümeyi EC2 üzerinde kendimiz kuruyoruz. Gerekçe: EKS kontrol düzlemini AWS yönettiği için Kubernetes'in iç yapısı görülmüyor; projenin amacı tam Kubernetes deneyimi.
 
-- **Topoloji:** 1 control plane (`c7i-flex.large`, 2 vCPU / 4 GiB) + 2 worker (`m7i-flex.large`, 2 vCPU / 8 GiB). İkisi de AWS free plan'a uygun tek kubeadm adayıdır (micro tipler kubeadm'in 2 GiB alt sınırının altında, `t4g` ARM). Sabit private IP: cp `10.0.1.10`, worker'lar `.11`, `.12`; cp'nin Elastic IP'si var. Tek control plane bilinçli bir sınırlılıktır, raporda belirtilir.
+- **Topoloji:** 1 control plane (`c7i-flex.large`, 2 vCPU / 4 GiB) + 2 worker (`m7i-flex.large`, 2 vCPU / 8 GiB). İkisi de AWS free plan'a uygun tek kubeadm adayıdır (micro tipler kubeadm'in 2 GiB alt sınırının altında, `t4g` ARM). Sabit private IP: cp `10.0.1.10`, worker'lar `.11`, `.12`; cp'nin Elastic IP'si var. Tek control plane bilinçli bir sınırlılıktır, raporda belirtilir. Ayrıca yalnızca izlemeye ayrılmış üçüncü bir worker (`mon`, `.13`, `monitoring_instance_type`, varsayılan `c7i-flex.large`) vardır: Ansible ona `role=monitoring` etiketi ve `dedicated=monitoring:NoSchedule` taint'i verir, NLB'nin arkasında değildir (bkz. Gözlemlenebilirlik).
 - **Ağ:** Node'lar ve NLB tek public subnet'te (tek AZ), RDS ve ElastiCache iki private subnet'te. NAT Gateway yok (ayda ~40 $): node'lar public IP ile dışarı çıkar, gelen trafiği security group sınırlar. Raporda maliyet kararı olarak yazılır.
 - **Kurulum:** AWS kaynakları Terraform'dadır (`infra/terraform`, kurallar `infra/terraform/README.md`); sunucular boş Ubuntu olarak açılır (user-data yok). Sunucuların içi ve küme Ansible ile kurulur (`infra/ansible`, kurallar `infra/ansible/README.md`), elle sunucuya girip kurulum yapılmaz: `node_prep` (swap kapalı, kernel modülleri ve sysctl, containerd 2.x `SystemdCgroup = true`, kubelet/kubeadm/kubectl `hold`, `ecr-credential-provider`), `control_plane` (Secret'ların etcd'de şifrelenmesi, `kubeadm init`, IRSA `keys.json`, kubeconfig Secrets Manager'a), `workers` (`kubeadm join`, token 1 saatlik, saklanmaz), `cni` (Calico operator), `etcd_backup` (systemd timer → S3), `argocd` (Helm + `k8s/apps`'i izleyen root Application). Playbook tekrar çalıştırılabilir (idempotent); sürümler `group_vars/all/main.yml`'de tek yerdedir. Kubernetes sürüm yükseltmesi (`kubeadm upgrade`) playbook'ta yoktur. Node hazırlığının user-data yerine Ansible'da olmasının gerekçesi: `ignore_changes` yüzünden betik değişiklikleri mevcut node'lara ulaşmıyordu.
 - **Ağ eklentisi (CNI):** Calico veya Cilium. Pod CIDR `192.168.0.0/16`, VPC `10.0.0.0/16` ile çakışmaz.
@@ -55,12 +55,14 @@ Yönetilen EKS yerine kümeyi EC2 üzerinde kendimiz kuruyoruz. Gerekçe: EKS ko
 - **Secret'lar etcd'de şifrelidir** (`EncryptionConfiguration`, `secretbox`): kube-apiserver Secret'ı etcd'ye yazmadan önce şifreler, etcd dosyaları ve S3'teki etcd yedekleri parolaları düz taşımaz. Anahtar control plane'de (`/etc/kubernetes/encryption`, yalnızca root) ve `dershane/cluster/etcd-encryption-key`'de durur; Ansible init'ten önce yazar, yeniden kurulan cp aynı anahtarı geri alır. KMS sağlayıcısı kullanılmadı (ek eklenti gerektirir); anahtar cp diskinde düz durur, raporda belirtilir.
 - **Kümedeki uygulamalar (`k8s/`, kurallar `k8s/README.md`):**
   - **Yapı:** Ansible'ın kurduğu root Application `k8s/apps`'i izler (app of apps). Kurulum sırası `sync-wave` ile belirlenir:
-    - 0: External Secrets, cert-manager, metrics-server
+    - 0: External Secrets, cert-manager, metrics-server, local-path-provisioner
     - 1: Traefik, cluster-config
     - 2: db-init, Keycloak
     - 3: servisler
     - 4: bootstrap
     - 5: demo-seed
+    - 6: Loki, monitoring (kube-prometheus-stack)
+    - 7: Alloy
 
     Application'lar arasında beklemek için ArgoCD'ye Application sağlık kontrolü Ansible'dan eklenir.
   - **Servisler:** tek ortak chart `k8s/charts/service` ve servis başına `environments/prod/<servis>.yaml`. Bunları ApplicationSet (git files generator) üretiyor.
@@ -399,7 +401,8 @@ DershaneYonetimi/
 │   ├── charts/service/        tüm servislerin ortak Helm chart'ı
 │   └── environments/prod/<servis>.yaml
 ├── local/                     yerel ortam: docker-compose.yml (PostgreSQL, Keycloak, Floci,
-│                              Mailpit), keycloak/ realm tanımı, postgres/ init betiği
+│                              Mailpit; `observability` profiliyle Prometheus, Loki, Alloy, Grafana),
+│                              keycloak/ realm tanımı, postgres/ init betiği, observability/ ayarları
 └── .github/workflows/         servis başına pipeline + ortak (reusable) şablonlar + terraform.yml
 ```
 
@@ -441,7 +444,12 @@ Entegrasyon testleri gerçek AWS'ye bağlanmaz; Floci ve Testcontainers kullanı
 
 ## Gözlemlenebilirlik
 
-- Metrik: Prometheus + Grafana. Her servis `/metrics` (Java: Micrometer, Python: prometheus-client) sunar. Tüm metriklerde `application=<servis>` etiketi bulunur.
+- Metrik: Prometheus + Grafana. Her servis `/metrics` (Java: Micrometer, Python: prometheus-client) sunar. Tüm metriklerde `application=<servis>` etiketi bulunur (exam-analysis ve notification yazmadığı için PodMonitor pod adından ekler).
+- **Yerleşim:** izleme kümenin içinde, yalnızca ona ayrılmış `mon` worker'ındadır (taint + `nodeSelector`/`toleration`); GitOps ile kurulur (`k8s/apps/platform/`: `local-path-provisioner` 0, `loki` 6, `monitoring` 6, `alloy` 7; ayarlar `k8s/platform/<ad>/`, kurallar `k8s/README.md` "İzleme"). Gerekçe: kurulum Git'ten gelir, Prometheus pod IP'lerine doğrudan ulaşır, izleme uygulama node'larının belleğini yemez. Ayrı EC2 (kümenin dışı) seçilmedi. Bedeli: izleme kümenin ağı ve control plane'iyle birlikte düşer; bu durumda yalnızca CloudWatch'ın node durum alarmı (`StatusCheckFailed`, e-posta) çalışır. Disk `local-path` (node'un kendi diski): `mon` yeniden kurulursa Prometheus geçmişi gider, S3'teki loglar kalır.
+- **Metrik toplama:** PodMonitor'lar (Java `management` 8081, Python API `http` 8000, Python worker `metrics` 9100). Prometheus 7 gün / 4 GB tutar. Kısa ömürlü pod'lar (CronJob, migration) okunmaz; başarıları `kube_job_status_failed` ile izlenir.
+- **Log toplama:** Alloy (uygulama worker'larında DaemonSet) node'daki `/var/log/pods` dosyalarını okur, yalnızca `part-of: dershane` pod'larını alır, `app`, `component`, `level` (Java `WARN`, Python `WARNING`) etiketlerini ekler. Loki tek pod, parçaları S3'te (`loki-logs`, IRSA). Saklama 7 gün, uyarı ve hata 30 gün (geçici; log türlerine göre yeniden belirlenecek). Loki'ye yalnızca Alloy ve Grafana ulaşır (NetworkPolicy). Frontend'in NGINX erişim logu IP, yol ve sorgu metni yazmaz.
+- **Panolar ve alarmlar:** panolar dosyadan (`k8s/platform/monitoring/dashboards/*.json`, kustomize ConfigMap, Grafana sidecar); Grafana'da tasarlanıp dışa aktarılır. Alarmlar chart'ın hazır kuralları + `rules.yaml`. Alertmanager'ın alıcısı henüz yok (e-posta adresi karar bekliyor). Grafana'ya erişim yolu (port yönlendirme mi, alan adı mı) karar bekliyor; Ingress yok. Grafana parolası `dershane/grafana/admin`.
+- **Yerelde** aynı yığın `local/up.sh --observability` ile açılır (Grafana `:3001`, Prometheus `:9090`); aynı panolar ve aynı log işleme adımı.
 - Log: Loki. Loglar JSON formatında (Java: Spring Boot yerleşik ECS formatı), kişisel veri içermeden yazılır. Bağlam değerleri ayrı alan olarak yazılır (SLF4J `addKeyValue`); traceId ve spanId her satırda bulunur.
 - **Sessiz guard clause yoktur.** Bir isteği reddeden veya işi atlayan her koşul sebebiyle loglanır: iş kuralı ve yetki reddi WARN, beklenmeyen hata ERROR, iş bulamayan zamanlanmış görev DEBUG. Reddi atan yer loglar, merkezi hata yakalayıcı aynı hatayı tekrar loglamaz.
 - **Loglarda yalnızca kimlikler (UUID) bulunur.** Ad, soyad, e-posta, telefon, öğrenci no, şifre, istek gövdesi ve olay yükü loglanmaz. JDBC sürücüsünde `logServerErrorDetail=false` ayarı, SQL hatalarına kolon değerlerinin girmesini engeller.
@@ -481,6 +489,7 @@ Bunlar netleşince bu bölümden çıkarılıp yukarıya işlenmelidir.
 - **exam-analysis'teki `Ders` ile user'daki `Subject` ilişkisi:** exam-analysis'te sınav türüne bağlı, ağırlıklı ayrı bir ders kataloğu var; iki katalog exam-analysis servisi yazılırken eşleştirilecek.
 - **LGS puanı:** TYT/AYT/YDT katsayı modeline geçti (bkz. Puanlama). LGS için MEB'in merkezi sınav puanı katsayıları bulunup katalogdaki LGS puan türüne `coefficientYear`, `baseScore`, katsayılar ve 0,5 net şartı yerine geçen MEB kuralıyla işlenmeli; o zamana kadar LGS yer tutucu ağırlıklı standart puanla hesaplanır (`weightsVerified: false`).
 - **Fakülte/bölüm adı ve danışman unvanı:** Rapor kapağı için eksik.
+- **İzleme:** Grafana'ya erişim (port yönlendirme mi, Traefik arkasında alan adı mı); log saklama süreleri log türlerine göre (şimdilik 7 gün, uyarı/hata 30 gün); Alertmanager'ın e-posta alıcısı (SES); izleme node'unun tipi (`c7i-flex.large` 4 GiB yetiyor mu) ve üç sunucunun free plan kredisine etkisi.
 
 ## Rapor
 

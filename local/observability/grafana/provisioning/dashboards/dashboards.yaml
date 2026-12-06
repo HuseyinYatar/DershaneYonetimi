@@ -1,0 +1,10 @@
+# Loads the cluster's dashboards (k8s/platform/monitoring/dashboards, mounted read-only) into the "Dershane"
+# folder, as the sidecar does in the cluster. Change a dashboard in the JSON file, not in the UI.
+apiVersion: 1
+providers:
+  - name: dershane
+    folder: Dershane
+    type: file
+    allowUiUpdates: false
+    options:
+      path: /var/lib/grafana/dashboards/dershane

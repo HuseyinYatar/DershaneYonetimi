@@ -39,3 +39,7 @@ variable "etcd_bucket_arn" {
   type = string
 }
 
+variable "loki_bucket_arn" {
+  type = string
+}
+

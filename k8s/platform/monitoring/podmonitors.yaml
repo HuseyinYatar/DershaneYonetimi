@@ -1,0 +1,82 @@
+# Which pods Prometheus scrapes. The Prometheus Operator turns each PodMonitor into scrape settings; Prometheus
+# then finds the matching pods through the Kubernetes API and reads their /metrics every 30 s, straight from
+# the pod IP. Three groups because the metrics port differs:
+#   Java web pods     port "management" (8081); only Java pods have it (k8s/charts/service)
+#   Python web pods   port "http" (8000); Java pods also have "http" without metrics, hence the name list
+#   Python workers    port "metrics" (9100)
+# The frontend has no metrics. A new Python service adds its name to python-web.
+#
+# Every metric must carry application=<service> (CLAUDE.md). Java and the file service write it themselves;
+# exam-analysis and notification do not, so the pod's name label fills it in. honorLabels keeps the value a
+# service writes itself.
+#
+# Not scraped: CronJob and migration pods finish before Prometheus would read them; their success shows
+# in kube-state-metrics (kube_job_status_failed) and the details in their logs.
+#
+# PodMonitor's CRD comes with the chart in the same sync, so the dry run may not know the kind yet.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: java-web
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  namespaceSelector:
+    matchNames: [dershane]
+  selector:
+    matchLabels:
+      app.kubernetes.io/part-of: dershane
+      app.kubernetes.io/component: web
+  podMetricsEndpoints:
+    - port: management
+      path: /metrics
+      honorLabels: true
+      relabelings:
+        - sourceLabels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
+          targetLabel: application
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: python-web
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  namespaceSelector:
+    matchNames: [dershane]
+  selector:
+    matchLabels:
+      app.kubernetes.io/part-of: dershane
+      app.kubernetes.io/component: web
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values: [exam-analysis, notification, file]
+  podMetricsEndpoints:
+    - port: http
+      path: /metrics
+      honorLabels: true
+      relabelings:
+        - sourceLabels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
+          targetLabel: application
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: python-worker
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  namespaceSelector:
+    matchNames: [dershane]
+  selector:
+    matchLabels:
+      app.kubernetes.io/part-of: dershane
+      app.kubernetes.io/component: worker
+  podMetricsEndpoints:
+    - port: metrics
+      path: /metrics
+      honorLabels: true
+      relabelings:
+        - sourceLabels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
+          targetLabel: application

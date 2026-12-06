@@ -1,0 +1,32 @@
+# local-path-provisioner: disks for Prometheus and Loki, as directories on the monitoring node's own disk
+# (StorageClass "local-path", not the default class). Wave 0 so the class exists before their claims.
+# The chart is not published to a Helm repository; Argo CD reads it from the project's Git tag.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: local-path-provisioner
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  project: default
+  sources:
+    - repoURL: https://github.com/rancher/local-path-provisioner.git
+      targetRevision: v0.0.38
+      path: deploy/chart/local-path-provisioner
+      helm:
+        releaseName: local-path-provisioner
+        valueFiles:
+          - $values/k8s/platform/local-path-provisioner/values.yaml
+    - repoURL: https://github.com/HuseyinYatar/DershaneYonetimi.git
+      targetRevision: main
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: local-path-storage
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

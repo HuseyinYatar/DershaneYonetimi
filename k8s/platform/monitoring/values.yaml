@@ -1,0 +1,111 @@
+# Helm values for prometheus-community/kube-prometheus-stack: Prometheus, Alertmanager, Grafana, the
+# Prometheus Operator, kube-state-metrics and node-exporter. Everything except node-exporter runs on the
+# dedicated monitoring node (label role=monitoring, taint dedicated=monitoring:NoSchedule, set by
+# Ansible). Our own objects (PodMonitors, alert rules, dashboards, Grafana password, network policy) are
+# in this folder too and come in through kustomization.yaml.
+
+prometheus:
+  prometheusSpec:
+    retention: 7d                  # samples older than a week are deleted
+    retentionSize: 4GB             # and the oldest go first above 4 GB, before the 6 Gi disk is full
+    # By default Prometheus reads only the PodMonitors and rules this chart creates; these make it read
+    # ours (podmonitors.yaml, rules.yaml) as well.
+    podMonitorSelectorNilUsesHelmValues: false
+    serviceMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    nodeSelector:
+      role: monitoring
+    tolerations:
+      - { key: dedicated, operator: Equal, value: monitoring, effect: NoSchedule }
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          storageClassName: local-path
+          accessModes: ["ReadWriteOnce"]
+          resources:
+            requests:
+              storage: 6Gi
+    resources:
+      requests: { cpu: 100m, memory: 512Mi }
+      limits: { memory: 1Gi }
+
+alertmanager:
+  # No receiver yet: alerts are visible in Alertmanager and Grafana but not sent anywhere. E-mail (SES
+  # SMTP, which address) is an open decision. Node failures already reach e-mail through CloudWatch.
+  alertmanagerSpec:
+    nodeSelector:
+      role: monitoring
+    tolerations:
+      - { key: dedicated, operator: Equal, value: monitoring, effect: NoSchedule }
+    resources:
+      requests: { cpu: 10m, memory: 64Mi }
+      limits: { memory: 128Mi }
+
+grafana:
+  nodeSelector:
+    role: monitoring
+  tolerations:
+    - { key: dedicated, operator: Equal, value: monitoring, effect: NoSchedule }
+  admin:
+    existingSecret: grafana-admin  # made by External Secrets from dershane/grafana/admin (grafana-admin.yaml)
+    userKey: admin-user
+    passwordKey: admin-password
+  # How the team reaches Grafana (kubectl port-forward or a host name behind Traefik) is not decided yet,
+  # so there is no Ingress: kubectl port-forward -n monitoring svc/monitoring-grafana 3001:80
+  sidecar:
+    dashboards:
+      # ConfigMaps labelled grafana_dashboard=1 become dashboards (chart default); the folder comes from
+      # their grafana_folder annotation (kustomization.yaml puts ours into "Dershane").
+      folderAnnotation: grafana_folder
+      provider:
+        foldersFromFilesStructure: true
+  # Prometheus is added by the chart itself (uid "prometheus"); Loki comes from its own chart.
+  additionalDataSources:
+    - name: Loki
+      type: loki
+      uid: loki
+      access: proxy
+      url: http://loki.monitoring:3100
+  testFramework:
+    enabled: false                 # helm test pod; Argo CD does not run it and it does not tolerate the taint
+  grafana.ini:
+    analytics:
+      reporting_enabled: false
+      check_for_updates: false
+  resources:
+    requests: { cpu: 50m, memory: 256Mi }
+    limits: { memory: 512Mi }
+
+prometheusOperator:
+  nodeSelector:
+    role: monitoring
+  tolerations:
+    - { key: dedicated, operator: Equal, value: monitoring, effect: NoSchedule }
+  admissionWebhooks:
+    patch:                         # the short Job that writes the webhook certificate at install
+      nodeSelector:
+        role: monitoring
+      tolerations:
+        - { key: dedicated, operator: Equal, value: monitoring, effect: NoSchedule }
+
+kube-state-metrics:
+  nodeSelector:
+    role: monitoring
+  tolerations:
+    - { key: dedicated, operator: Equal, value: monitoring, effect: NoSchedule }
+
+# node-exporter runs on every node, the control plane and the monitoring node included: the chart's
+# default toleration accepts every NoSchedule taint. The kubelet's container metrics are scraped with
+# certificate checks off by default (kubelet.serviceMonitor.tlsConfig), because kubeadm's kubelets serve
+# a self-signed certificate.
+
+# kubeadm serves etcd, the scheduler, the controller manager and kube-proxy metrics only on localhost,
+# so scraping them would always fail. The API server stays on: it is how a control plane outage shows.
+kubeEtcd:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeControllerManager:
+  enabled: false
+kubeProxy:
+  enabled: false

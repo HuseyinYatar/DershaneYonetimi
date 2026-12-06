@@ -1,0 +1,83 @@
+// Local Alloy: reads our containers' logs through the Docker socket instead of the node's /var/log/pods.
+// Steps 1-2 are the local counterpart of the cluster's discovery (k8s/platform/alloy/values.yaml); step 3
+// is the same pipeline, so the level label can be checked here with real log lines. Keep the two in step.
+
+// 1. The containers of this compose project.
+discovery.docker "containers" {
+  host = "unix:///var/run/docker.sock"
+  filter {
+    name   = "label"
+    values = ["com.docker.compose.project=dershane"]
+  }
+}
+
+// 2. Keep our services and give them the labels they have in the cluster: app, component.
+discovery.relabel "containers" {
+  targets = discovery.docker.containers.targets
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    regex         = "user|attendance|task|messaging|api-gateway|exam-analysis-.+|notification-.+|file-.+"
+    action        = "keep"
+  }
+  // exam-analysis-api -> app exam-analysis, component web; -worker -> worker; -migrate -> migration
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    regex         = "(.+)-(api|worker|migrate)"
+    target_label  = "app"
+    replacement   = "$1"
+  }
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    regex         = "(user|attendance|task|messaging|api-gateway)"
+    target_label  = "app"           // replacement defaults to $1, so the regex needs the group
+  }
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    regex         = ".+-worker"
+    target_label  = "component"
+    replacement   = "worker"
+  }
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    regex         = ".+-migrate"
+    target_label  = "component"
+    replacement   = "migration"
+  }
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    regex         = "user|attendance|task|messaging|api-gateway|.+-api"
+    target_label  = "component"
+    replacement   = "web"
+  }
+}
+
+loki.source.docker "containers" {
+  host       = "unix:///var/run/docker.sock"
+  targets    = discovery.relabel.containers.output
+  forward_to = [loki.process.pods.receiver]
+}
+
+// 3. Same as the cluster's step 5, without stage.cri (Docker hands over the bare line).
+loki.process "pods" {
+  stage.json {
+    expressions = { level = "\"log.level\" || log.level || level" }
+  }
+
+  stage.template {
+    source   = "level"
+    template = "{{ ToUpper .Value }}"
+  }
+
+  stage.labels {
+    values = { level = "" }
+  }
+
+  forward_to = [loki.write.default.receiver]
+}
+
+loki.write "default" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

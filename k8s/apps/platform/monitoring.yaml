@@ -1,0 +1,39 @@
+# Metrics and dashboards: Prometheus, Alertmanager, Grafana, kube-state-metrics, node-exporter
+# (kube-prometheus-stack), plus our PodMonitors, alert rules, dashboards, Grafana password and Loki's
+# network policy. All but node-exporter run on the dedicated monitoring node.
+# Three sources: the chart; our repository as "values" so the chart can read our value file; and our own
+# objects (k8s/platform/monitoring/kustomization.yaml).
+# Wave 6: after the application, so a monitoring failure never holds back the application.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: monitoring
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "6"
+spec:
+  project: default
+  sources:
+    - repoURL: https://prometheus-community.github.io/helm-charts
+      chart: kube-prometheus-stack
+      targetRevision: 94.4.2
+      helm:
+        releaseName: monitoring
+        valueFiles:
+          - $values/k8s/platform/monitoring/values.yaml
+    - repoURL: https://github.com/HuseyinYatar/DershaneYonetimi.git
+      targetRevision: main
+      ref: values
+    - repoURL: https://github.com/HuseyinYatar/DershaneYonetimi.git
+      targetRevision: main
+      path: k8s/platform/monitoring
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true       # the chart's CRDs are too large for a client-side apply annotation

@@ -24,7 +24,8 @@ locals {
   # One database and role per service, as in local/postgres/init.sql.
   databases = ["user_service", "attendance_service", "task_service", "messaging_service", "exam_analysis", "notification", "file_service", "keycloak"]
 
-  # cp = 10.0.1.10, w1 = 10.0.1.11, ... Fixed so a recreated node keeps the address kubeadm knows.
+  # cp = 10.0.1.10, w1 = 10.0.1.11, ..., mon after the workers. Fixed so a recreated node keeps the
+  # address kubeadm knows.
   nodes = var.platform_enabled ? merge(
     { cp = { role = "control-plane", instance_type = var.cp_instance_type, private_ip = cidrhost(module.network[0].public_subnet_cidr, 10) } },
     { for i in range(var.worker_count) : "w${i + 1}" => {
@@ -32,11 +33,23 @@ locals {
       instance_type = var.worker_instance_type
       private_ip    = cidrhost(module.network[0].public_subnet_cidr, 11 + i)
     } },
+    # Joins as a worker; Ansible labels it role=monitoring and taints it dedicated=monitoring:NoSchedule,
+    # so only the monitoring pods (k8s/platform/monitoring, loki) run there. Not behind the NLB.
+    { mon = {
+      role          = "worker"
+      instance_type = var.monitoring_instance_type
+      private_ip    = cidrhost(module.network[0].public_subnet_cidr, 11 + var.worker_count)
+      monitoring    = true
+    } },
   ) : {}
 
   buckets = merge(
     var.buckets,
-    var.platform_enabled ? { "etcd-backups" = { versioning = true, expiration_days = 14 } } : {},
+    var.platform_enabled ? {
+      "etcd-backups" = { versioning = true, expiration_days = 14 }
+      # Loki's chunks and index. Retention is Loki's compactor (k8s/platform/loki/values.yaml), not S3.
+      "loki-logs" = { versioning = false, expiration_days = null }
+    } : {},
   )
 
   dlq_names = [for queue in keys(var.subscriptions) : "${queue}-dlq"]
@@ -91,6 +104,7 @@ module "iam" {
   queue_arns      = module.events.queue_arns
   bucket_arns     = module.storage.bucket_arns
   etcd_bucket_arn = module.storage.bucket_arns["etcd-backups"]
+  loki_bucket_arn = module.storage.bucket_arns["loki-logs"]
 }
 
 module "nodes" {
@@ -160,7 +174,7 @@ module "edge" {
   vpc_id              = module.network[0].vpc_id
   subnet_id           = module.network[0].public_subnet_id
   security_group_id   = module.network[0].nlb_security_group_id
-  target_instance_ids = module.nodes[0].worker_instance_ids
+  target_instance_ids = module.nodes[0].ingress_instance_ids
   http_node_port      = var.ingress_http_node_port
   https_node_port     = var.ingress_https_node_port
 }
@@ -179,7 +193,8 @@ module "monitoring" {
   source = "./modules/monitoring"
   count  = local.platform
 
-  name        = local.name
-  alert_email = var.alert_email
-  dlq_names   = local.dlq_names
+  name              = local.name
+  alert_email       = var.alert_email
+  dlq_names         = local.dlq_names
+  node_instance_ids = module.nodes[0].instance_ids
 }

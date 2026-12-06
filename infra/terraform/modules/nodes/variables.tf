@@ -3,11 +3,12 @@ variable "name" {
 }
 
 variable "nodes" {
-  description = "Keyed by host name (cp, w1, w2...)."
+  description = "Keyed by host name (cp, w1, w2, mon). monitoring marks the dedicated monitoring worker."
   type = map(object({
     role          = string
     instance_type = string
     private_ip    = string
+    monitoring    = optional(bool, false)
   }))
 }
 

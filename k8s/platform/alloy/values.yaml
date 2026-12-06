@@ -1,0 +1,109 @@
+# Helm values for grafana/alloy. Alloy runs once on each application worker (DaemonSet), reads the log files
+# containerd writes for our pods (/var/log/pods on the node) and pushes them to Loki. No toleration: it
+# stays off the control plane and the monitoring node, where none of our pods run.
+# The same pipeline (step 5) runs locally in local/observability/alloy/config.alloy; keep the two in step.
+controller:
+  type: daemonset
+
+alloy:
+  mounts:
+    varlog: true                 # the node's /var/log, read-only (off by default)
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 256Mi }
+  configMap:
+    content: |
+      // 1. Ask the Kubernetes API for the pods of our namespace on this node only.
+      discovery.kubernetes "pods" {
+        role = "pod"
+        namespaces {
+          names = ["dershane"]
+        }
+        selectors {
+          role  = "pod"
+          field = "spec.nodeName=" + sys.env("HOSTNAME_NODE")
+        }
+      }
+
+      // 2. Keep our services' pods, name their labels, find their log files.
+      discovery.relabel "pods" {
+        targets = discovery.kubernetes.pods.targets
+        // Only the shared service chart sets part-of=dershane: Keycloak and the setup Jobs are dropped.
+        rule {
+          source_labels = ["__meta_kubernetes_pod_label_app_kubernetes_io_part_of"]
+          regex         = "dershane"
+          action        = "keep"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_namespace"]
+          target_label  = "namespace"
+        }
+        // app = service name, component = web, worker, job or migration
+        rule {
+          source_labels = ["__meta_kubernetes_pod_label_app_kubernetes_io_name"]
+          target_label  = "app"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_pod_label_app_kubernetes_io_component"]
+          target_label  = "component"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_pod_name"]
+          target_label  = "pod"
+        }
+        // containerd writes /var/log/pods/<namespace>_<pod>_<uid>/<container>/<n>.log
+        rule {
+          source_labels = ["__meta_kubernetes_pod_uid", "__meta_kubernetes_pod_container_name"]
+          separator     = "/"
+          replacement   = "/var/log/pods/*$1/*.log"
+          target_label  = "__path__"
+        }
+      }
+
+      // 3. Turn the path patterns into the files that exist now (and follow rotation).
+      local.file_match "pods" {
+        path_targets = discovery.relabel.pods.output
+      }
+
+      // 4. Read new lines from those files.
+      loki.source.file "pods" {
+        targets    = local.file_match.pods.targets
+        forward_to = [loki.process.pods.receiver]
+      }
+
+      // 5. Remove containerd's prefix and add the level label. Java (Spring Boot ECS) writes the level as
+      //    "log.level" (one dotted key or nested), Python (structlog) as "level" in lower case; the JMESPath
+      //    "||" takes the first one present. The level becomes upper case: Java WARN, Python WARNING.
+      loki.process "pods" {
+        stage.cri {}
+
+        stage.json {
+          expressions = { level = "\"log.level\" || log.level || level" }
+        }
+
+        // The chart passes this whole text through Helm's tpl: the backticks hand Alloy's own template
+        // over to Alloy unchanged. (No template braces in these comments: tpl would run them too.)
+        stage.template {
+          source   = "level"
+          template = "{{`{{ ToUpper .Value }}`}}"
+        }
+
+        stage.labels {
+          values = { level = "" }
+        }
+
+        forward_to = [loki.write.default.receiver]
+      }
+
+      // 6. Send to Loki (same namespace; the network policy lets only Alloy and Grafana in).
+      loki.write "default" {
+        endpoint {
+          url = "http://loki.monitoring:3100/loki/api/v1/push"
+        }
+      }
+  # The node name for the discovery selector, so each Alloy reads only its own node's pods.
+  extraEnv:
+    - name: HOSTNAME_NODE
+      valueFrom:
+        fieldRef:
+          fieldPath: spec.nodeName

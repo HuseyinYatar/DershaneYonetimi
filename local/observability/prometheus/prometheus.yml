@@ -1,0 +1,42 @@
+# Local Prometheus: reads the services' /metrics every 15 s. There is no Kubernetes here, so the targets
+# are written by hand; the three jobs mirror the cluster's PodMonitors (k8s/platform/monitoring/podmonitors.yaml)
+# and add the same application label, so the dashboards and queries work in both places.
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  # Java services: management port 8081
+  - job_name: java-web
+    honor_labels: true             # a service that writes application itself keeps its value
+    static_configs:
+      - targets: ["user:8081"]
+        labels: { application: user }
+      - targets: ["attendance:8081"]
+        labels: { application: attendance }
+      - targets: ["task:8081"]
+        labels: { application: task }
+      - targets: ["messaging:8081"]
+        labels: { application: messaging }
+      - targets: ["api-gateway:8081"]
+        labels: { application: api-gateway }
+
+  # Python APIs: metrics on the API port
+  - job_name: python-web
+    honor_labels: true
+    static_configs:
+      - targets: ["exam-analysis-api:8000"]
+        labels: { application: exam-analysis }
+      - targets: ["notification-api:8000"]
+        labels: { application: notification }
+      - targets: ["file-api:8000"]
+        labels: { application: file }
+
+  # Python workers: prometheus_client's own server on 9100
+  - job_name: python-worker
+    honor_labels: true
+    static_configs:
+      - targets: ["exam-analysis-worker:9100"]
+        labels: { application: exam-analysis }
+      - targets: ["notification-worker:9100"]
+        labels: { application: notification }

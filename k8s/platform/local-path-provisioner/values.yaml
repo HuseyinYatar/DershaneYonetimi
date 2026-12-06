@@ -1,0 +1,27 @@
+# Helm values for rancher/local-path-provisioner (chart in the project's Git repository).
+# A claim of class "local-path" becomes a directory under /opt/local-path-provisioner on the node its pod
+# runs on. The data stays on that node: if the monitoring node is recreated, Prometheus history and Loki's
+# not yet uploaded lines are lost (Loki's uploaded logs stay in S3). Known limit; EBS CSI is the next step.
+storageClass:
+  create: true
+  name: local-path
+  defaultClass: false          # only the monitoring claims ask for it by name; nothing else lands here
+  reclaimPolicy: Delete
+  volumeBindingMode: WaitForFirstConsumer   # the directory is made on the node the pod is scheduled to
+
+# The provisioner serves only the monitoring disks, so it runs with them on the monitoring node.
+nodeSelector:
+  role: monitoring
+tolerations:
+  - { key: dedicated, operator: Equal, value: monitoring, effect: NoSchedule }
+
+resources:
+  requests: { cpu: 10m, memory: 32Mi }
+  limits: { memory: 128Mi }
+
+configmap:
+  helperPod:
+    # The short-lived pod that creates and deletes the directory runs on the claim's node, which is the
+    # tainted monitoring node; without this toleration the disks of Prometheus and Loki are never made.
+    tolerations:
+      - { key: dedicated, operator: Equal, value: monitoring, effect: NoSchedule }

@@ -20,12 +20,14 @@ Her Application'ın üzerindeki `argocd.argoproj.io/sync-wave` numarası sıray�
 
 | Sıra | Ne | Neden bu sırada |
 |---|---|---|
-| 0 | External Secrets, cert-manager, metrics-server | Sonrakiler bunların getirdiği nesne türlerini kullanıyor |
+| 0 | External Secrets, cert-manager, metrics-server, local-path-provisioner | Sonrakiler bunların getirdiği nesne türlerini ve disk sınıfını kullanıyor |
 | 1 | Traefik, cluster-config (`dershane` namespace'i, Secrets Manager bağlantısı, Let's Encrypt ayarı) | 0'daki programlara dayanıyor |
 | 2 | db-init (RDS'te 8 veritabanı), Keycloak | Keycloak'ın veritabanı ve parolası hazır olmalı |
 | 3 | 9 servis (ApplicationSet) | Veritabanları ve Keycloak hazır |
 | 4 | bootstrap (super-admin'in user servisi kaydı) | user servisinin tabloları oluşmuş olmalı |
 | 5 | demo-seed (demo verisi) | Her şey ayakta, super-admin giriş yapabiliyor |
+| 6 | Loki, monitoring (Prometheus, Alertmanager, Grafana) | Uygulamadan sonra: izlemedeki bir hata uygulamanın kurulmasını durdurmaz |
+| 7 | Alloy | Logları göndereceği Loki hazır |
 
 Not: ApplicationSet'in kendi sağlık durumu yok, bu yüzden 4 ve 5, servisler tam açılmadan başlayabiliyor. İkisi de bunu bekleyecek şekilde yazıldı: bootstrap tabloları, demo-seed servisleri bekliyor.
 
@@ -60,6 +62,8 @@ Git'te parola yok. Hepsi AWS Secrets Manager'da duruyor ve External Secrets pod'
 | `dershane/keycloak/superadmin` | `superadmin@onlinecourses.site`'ın ilk parolası. İlk girişte değiştirilmesi isteniyor; sonrası yalnızca Keycloak'ta |
 | `dershane/demo/password` | Bütün demo hesaplarının (öğretmen, öğrenci, veli) ortak parolası |
 
+| `dershane/grafana/admin` | Grafana'nın `admin` kullanıcısının parolası |
+
 Okumak için:
 ```bash
 aws secretsmanager get-secret-value --secret-id dershane/demo/password --query SecretString --output text
@@ -69,6 +73,23 @@ Değer `{"value":"..."}` biçiminde. Konsoldan da okunabilir: Secrets Manager �
 Diğer kayıtlar kullanıcı parolası değil, sistemin kendi parolaları: veritabanları, Redis, SMTP, Keycloak yönetim konsolu (`dershane/keycloak/admin`, kullanıcı `admin`), user servisinin Keycloak'a bağlanma parolası.
 
 **Veri deposu adresleri de Git'te değil.** RDS ve Redis adresleri parola değil (ikisi de private subnet'te, yalnızca node'ların güvenlik grubuna açık), ama altyapının iç ayrıntısı ve repo public. Terraform onları `dershane/endpoints`'e (`rds_host`, `redis_host`) yazar; External Secrets bağlantı ayarlarını (`DB_URL`, `REDIS_HOST`, `DATABASE_URL`, `REDIS_URL`, db-init ve bootstrap'ta `PGHOST`, Keycloak'ta `KC_DB_URL`) buradan kurar. Git'te yalnızca `{{ .rdsHost }}` gibi yer tutucular var. Kümede adresi görmek için: `kubectl -n dershane get secret user-secrets -o jsonpath='{.data.DB_URL}' | base64 -d`.
+
+## İzleme (monitoring)
+
+Metrik, log ve panolar kümenin içinde, yalnızca izlemeye ayrılmış üçüncü worker'da (`mon`) çalışıyor. Terraform node'u açar; Ansible ona `role=monitoring` etiketini ve `dedicated=monitoring:NoSchedule` taint'ini verir. Taint uygulama pod'larını oradan uzak tutar; izleme pod'ları etiketi `nodeSelector` ile seçer ve taint'i `toleration` ile kabul eder.
+
+| Application | Ne | Nerede çalışır |
+|---|---|---|
+| `local-path-provisioner` | Prometheus ve Loki'nin diski: `mon`'un kendi diskinde bir klasör (`local-path` sınıfı, varsayılan sınıf değil) | `mon` |
+| `loki` | Logları saklar; parçaları S3'e (`dershane-prod-loki-logs`, IRSA rolü `dershane-prod-loki`) yazar. Saklama 7 gün, uyarı ve hata 30 gün (geçici, log türleri için karar bekliyor) | `mon` |
+| `monitoring` | kube-prometheus-stack: Prometheus (7 gün, 6 Gi), Alertmanager, Grafana, kube-state-metrics, node-exporter; ayrıca `platform/monitoring/` altındaki PodMonitor'lar, alarm kuralları, panolar, Grafana parolası ve Loki'nin ağ kuralı | `mon` (node-exporter her node'da) |
+| `alloy` | Servislerin loglarını node'daki `/var/log/pods` dosyalarından okuyup Loki'ye gönderir | uygulama worker'ları (DaemonSet) |
+
+- **Metrikler:** Prometheus pod'ları `PodMonitor`'lardan bulur: Java `management` (8081), Python API `http` (8000), Python worker `metrics` (9100) portu. `application` etiketi olmayan metriklere pod'un adı eklenir. Yeni bir Python servisi `podmonitors.yaml`'daki `python-web` listesine yazılır.
+- **Loglar:** Alloy yalnızca `app.kubernetes.io/part-of: dershane` etiketli pod'ları (ortak chart'ın pod'ları) alır ve `app`, `component`, `level` etiketlerini ekler (Java `WARN`, Python `WARNING`). Frontend'in erişim logu IP, yol ve arama metni içermez (`frontend/nginx/default.conf.template`).
+- **Panolar:** `platform/monitoring/dashboards/*.json`; Grafana'da tasarlanıp JSON olarak dışa aktarılır ve buraya konur, `kustomization.yaml`'a eklenir. Dosyadan gelen pano arayüzden kalıcı değiştirilemez. Aynı panolar yerelde de açılır (`local/README.md`, "İzleme").
+- **Alarmlar:** chart'ın hazır kuralları ve `rules.yaml` (servisin pod'u yok, API server cevap vermiyor, Keycloak telafisi başarısız, Job başarısız). Alertmanager'da henüz alıcı yok: alarmlar Grafana'da ve Alertmanager'da görünür, e-postaya gitmez. Node'un kendisi düşerse e-postayı CloudWatch gönderir (`infra/terraform/modules/monitoring`).
+- **Grafana'ya erişim:** Ingress yok; nasıl açılacağı (port yönlendirme ya da alan adı) karar bekliyor. Şimdilik: `kubectl port-forward -n monitoring svc/monitoring-grafana 3001:80`, sonra http://localhost:3001, kullanıcı `admin`, parola `dershane/grafana/admin`.
 
 ## Demo verisi
 
@@ -96,7 +117,9 @@ Job tekrar çalışsa veri çoğalmaz: betik her adımda önce var olana bakıyo
 
 ## Bilinen sınırlar
 
-- metrics-server, kubelet sertifikalarını doğrulamadan çalışıyor (`--kubelet-insecure-tls`).
+- metrics-server, kubelet sertifikalarını doğrulamadan çalışıyor (`--kubelet-insecure-tls`); Prometheus da kubelet'i aynı sebeple doğrulamadan okuyor (chart varsayılanı).
+- İzleme kümeyle aynı ağı ve control plane'i paylaşıyor: `mon` ya da Calico ağı çökerse küme içi alarm gelmez, yalnızca CloudWatch'ın node durum alarmı çalışır. Küme ya da `mon` yeniden kurulursa Prometheus geçmişi ve Loki'nin henüz S3'e yazılmamış son satırları gider (`local-path` diski node'a bağlı); S3'teki loglar kalır.
+- Kısa ömürlü pod'ların (CronJob, migration) metrikleri Prometheus'a ulaşmaz; başarıları `kube_job_status_failed` ile, ayrıntıları loglarıyla izlenir. etcd, scheduler, controller-manager ve kube-proxy metrikleri okunmuyor (kubeadm onları yalnızca localhost'ta sunuyor).
 - Keycloak tek pod. Servislerin çoğu tek pod; exam-analysis API'si yüke göre 1–3 pod.
 - Keycloak realm dosyası yalnızca ilk açılışta içe aktarılıyor. Sonraki değişiklikler yönetim konsolundan ya da realm silinip yeniden içe aktarılarak yapılır.
 - demo-seed main dalındaki betiği çalıştırıyor.

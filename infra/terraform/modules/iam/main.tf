@@ -150,6 +150,36 @@ resource "aws_iam_policy" "external_secrets" {
   })
 }
 
+# Loki (namespace monitoring) writes log chunks and its index to the loki-logs bucket and deletes them
+# when the compactor applies retention.
+resource "aws_iam_policy" "loki" {
+  name = "${var.name}-loki"
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid      = "LokiObjects"
+        Effect   = "Allow"
+        Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+        Resource = ["${var.loki_bucket_arn}/*"]
+      },
+      {
+        Sid      = "LokiList"
+        Effect   = "Allow"
+        Action   = ["s3:ListBucket"]
+        Resource = [var.loki_bucket_arn]
+      },
+    ]
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "worker_loki" {
+  count      = var.pod_identity == "node" ? 1 : 0
+  role       = aws_iam_role.node["worker"].name
+  policy_arn = aws_iam_policy.loki.arn
+}
+
 resource "aws_iam_role_policy_attachment" "worker_services" {
   for_each   = var.pod_identity == "node" ? aws_iam_policy.service : {}
   role       = aws_iam_role.node["worker"].name

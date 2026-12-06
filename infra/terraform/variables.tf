@@ -108,6 +108,12 @@ variable "worker_count" {
   default = 2
 }
 
+variable "monitoring_instance_type" {
+  description = "Dedicated monitoring node (Prometheus, Loki, Grafana; tainted, no application pods). m7i-flex.large if 4 GiB is not enough."
+  type        = string
+  default     = "c7i-flex.large"
+}
+
 variable "node_volume_size" {
   description = "Root disk of each node in GiB (gp3): OS, container images and logs."
   type        = number

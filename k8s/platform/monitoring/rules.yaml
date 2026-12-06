@@ -1,0 +1,41 @@
+# Alert rules of the project. The chart's own rules (KubeNodeNotReady, KubePodCrashLooping, TargetDown...)
+# stay on; these cover what only this project knows. Few on purpose: an alert that fires all the time is
+# not read. Alertmanager has no receiver yet (values.yaml), so they show in Alertmanager and Grafana only.
+# The gateway's Redis rate limiter errors are a log line, so their alert belongs to Grafana (Loki), not here.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: dershane-rules
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  groups:
+    - name: dershane
+      rules:
+        - alert: ServiceHasNoPod
+          expr: kube_deployment_status_replicas_available{namespace="dershane"} == 0
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: "{{ $labels.deployment }} has no running pod"
+        - alert: ApiServerDown
+          expr: up{job="apiserver"} == 0
+          for: 3m
+          labels:
+            severity: critical
+          annotations:
+            summary: "The control plane's API server does not answer"
+        - alert: IdentityCompensationFailed
+          expr: increase(identity_compensations_total{outcome="failure"}[15m]) > 0
+          labels:
+            severity: critical
+          annotations:
+            summary: "A Keycloak account could not be removed after a failed save: Keycloak and the user database are out of sync"
+        - alert: JobFailed
+          expr: kube_job_status_failed{namespace="dershane"} > 0
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Job {{ $labels.job_name }} failed (CronJob or migration); see its logs"

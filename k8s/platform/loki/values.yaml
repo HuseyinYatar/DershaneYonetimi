@@ -1,0 +1,97 @@
+# Helm values for grafana-community/loki. One Loki pod (monolithic) on the monitoring node; log chunks and
+# the index go to S3 (bucket dershane-prod-loki-logs, Terraform), the not yet uploaded lines stay in a
+# write-ahead log on the node's disk. Alloy pushes to http://loki.monitoring:3100, Grafana reads from it.
+deploymentMode: Monolithic
+
+singleBinary:
+  replicas: 1
+  nodeSelector:
+    role: monitoring
+  tolerations:
+    - { key: dedicated, operator: Equal, value: monitoring, effect: NoSchedule }
+  persistence:
+    enabled: true                 # the write-ahead log survives a pod restart
+    storageClass: local-path
+    size: 5Gi
+  resources:
+    requests: { cpu: 100m, memory: 512Mi }
+    limits: { memory: 1Gi }
+  # IRSA without EKS: no webhook adds the token, so the pod gets it like the services' pods do
+  # (k8s/charts/service, service.awsEnv). Role dershane-prod-loki trusts exactly monitoring:loki.
+  extraEnv:
+    - name: AWS_ROLE_ARN
+      value: arn:aws:iam::423082503744:role/dershane-prod-loki
+    - name: AWS_WEB_IDENTITY_TOKEN_FILE
+      value: /var/run/secrets/eks.amazonaws.com/serviceaccount/token
+    - name: AWS_REGION
+      value: eu-central-1
+    - name: AWS_STS_REGIONAL_ENDPOINTS
+      value: regional
+  extraVolumes:
+    - name: aws-token
+      projected:
+        sources:
+          - serviceAccountToken:
+              audience: sts.amazonaws.com
+              expirationSeconds: 86400
+              path: token
+  extraVolumeMounts:
+    - name: aws-token
+      mountPath: /var/run/secrets/eks.amazonaws.com/serviceaccount
+      readOnly: true
+
+serviceAccount:
+  create: true
+  name: loki
+
+# The scalable modes are off: one pod is enough for this volume and uses the least memory.
+backend: { replicas: 0 }
+read: { replicas: 0 }
+write: { replicas: 0 }
+
+loki:
+  auth_enabled: false             # single tenant: no X-Scope-OrgID header needed
+  commonConfig:
+    replication_factor: 1         # one pod; a higher factor would fail every write
+  storage:
+    type: s3
+    bucketNames:
+      chunks: dershane-prod-loki-logs
+      ruler: dershane-prod-loki-logs
+    s3:
+      region: eu-central-1
+  schemaConfig:
+    configs:
+      - from: "2024-04-01"
+        store: tsdb
+        object_store: s3
+        schema: v13
+        index:
+          prefix: loki_index_
+          period: 24h
+  limits_config:
+    # Ordinary lines for 7 days, warnings and errors for 30 (Java writes WARN, Python WARNING; the level
+    # label comes from Alloy). Provisional: the periods per log type are still being decided.
+    retention_period: 168h
+    retention_stream:
+      - selector: '{level=~"WARN|WARNING|ERROR|CRITICAL"}'
+        priority: 1
+        period: 720h
+  compactor:
+    retention_enabled: true       # without it nothing is ever deleted
+    delete_request_store: s3
+
+sidecar:
+  rules:
+    enabled: false                # loads Loki alert rules from ConfigMaps; log alerts are Grafana's here
+
+gateway:
+  enabled: false                  # clients talk to loki:3100 directly
+chunksCache:
+  enabled: false                  # memcached pods, not needed at this size
+resultsCache:
+  enabled: false
+lokiCanary:
+  enabled: false                  # self-test pods; the network policy would block them
+test:
+  enabled: false                  # the chart test needs the canary

@@ -2,6 +2,8 @@
 #   docker compose -f local/docker-compose.yml up -d                       # dependencies only
 #   docker compose -f local/docker-compose.yml --profile services up -d    # + user, attendance, task, messaging, notification, exam-analysis, api-gateway
 #   docker compose -f local/docker-compose.yml --profile tools up -d       # + pgAdmin
+#   docker compose -f local/docker-compose.yml --profile services --profile observability up -d
+#                                                                           # + Prometheus, Loki, Alloy, Grafana
 # Host ports can be overridden in local/.env (gitignored), e.g. POSTGRES_PORT=5433.
 name: dershane
 
@@ -458,7 +460,68 @@ services:
       floci-init:
         condition: service_completed_successfully
 
+  # --- Monitoring (profile "observability"): the cluster's stack (k8s/platform/monitoring, loki, alloy)
+  # with the same images, dashboards and log pipeline, so they can be tried here with real services.
+
+  # Reads the services' /metrics (targets in observability/prometheus/prometheus.yml). UI: http://localhost:9090
+  prometheus:
+    profiles: ["observability"]
+    image: quay.io/prometheus/prometheus:v3.16.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=7d
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+
+  # Stores the log lines Alloy sends (on the loki-data volume, S3 in the cluster).
+  loki:
+    profiles: ["observability"]
+    image: grafana/loki:3.7.11
+    command: ["-config.file=/etc/loki/config.yaml"]
+    ports:
+      - "3100:3100"
+    volumes:
+      - ./observability/loki/config.yaml:/etc/loki/config.yaml:ro
+      - loki-data:/loki
+
+  # Ships the services' container logs to Loki. Reads them through the Docker socket (read-only).
+  # UI (pipeline graph): http://localhost:12345
+  alloy:
+    profiles: ["observability"]
+    image: grafana/alloy:v1.22.0
+    command: ["run", "--server.http.listen-addr=0.0.0.0:12345", "/etc/alloy/config.alloy"]
+    ports:
+      - "12345:12345"
+    volumes:
+      - ./observability/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    depends_on:
+      - loki
+
+  # Dashboards and queries. UI: http://localhost:3001 (admin / admin); 3000 is the frontend.
+  grafana:
+    profiles: ["observability"]
+    image: grafana/grafana:13.3.2
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    ports:
+      - "3001:3000"
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ../k8s/platform/monitoring/dashboards:/var/lib/grafana/dashboards/dershane:ro
+    depends_on:
+      - prometheus
+      - loki
+
 volumes:
   postgres-data:
   floci-data:
   terraform-state:
+  prometheus-data:
+  loki-data:

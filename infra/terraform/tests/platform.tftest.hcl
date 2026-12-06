@@ -95,20 +95,35 @@ run "prod_with_irsa" {
   }
 
   assert {
-    condition     = keys(output.nodes) == ["cp", "w1", "w2"]
-    error_message = "Expected one control plane and two workers"
+    condition     = keys(output.nodes) == ["cp", "mon", "w1", "w2"]
+    error_message = "Expected one control plane, two workers and the monitoring node"
   }
 
   assert {
-    condition     = output.control_plane_private_ip == "10.0.1.10" && output.nodes["w2"].private_ip == "10.0.1.12"
+    condition     = output.control_plane_private_ip == "10.0.1.10" && output.nodes["w2"].private_ip == "10.0.1.12" && output.nodes["mon"].private_ip == "10.0.1.13"
     error_message = "Nodes must keep their fixed private IPs"
   }
 
   assert {
+    condition     = output.nodes["mon"].role == "worker" && strcontains(output.ansible_inventory, "monitoring_node=true")
+    error_message = "The monitoring node joins as a worker and is marked for its label and taint in the inventory"
+  }
+
+  assert {
+    condition     = length(module.nodes[0].ingress_instance_ids) == 2
+    error_message = "Only the application workers are behind the NLB"
+  }
+
+  assert {
+    condition     = toset(keys(module.monitoring[0].node_status_alarm_names)) == toset(["cp", "mon", "w1", "w2"])
+    error_message = "Every node has a CloudWatch status alarm"
+  }
+
+  assert {
     condition = toset(keys(output.service_role_arns)) == toset([
-      "user", "attendance", "task", "messaging", "exam-analysis", "notification", "file", "external-secrets",
+      "user", "attendance", "task", "messaging", "exam-analysis", "notification", "file", "external-secrets", "loki",
     ])
-    error_message = "IRSA roles: one per service that calls AWS, plus External Secrets; none for api-gateway or keycloak"
+    error_message = "IRSA roles: one per service that calls AWS, plus External Secrets and Loki; none for api-gateway or keycloak"
   }
 
   assert {
@@ -132,8 +147,13 @@ run "prod_with_irsa" {
   }
 
   assert {
-    condition     = output.bucket_names["etcd-backups"] == "dershane-prod-etcd-backups"
-    error_message = "The platform adds the etcd backup bucket"
+    condition     = output.bucket_names["etcd-backups"] == "dershane-prod-etcd-backups" && output.bucket_names["loki-logs"] == "dershane-prod-loki-logs"
+    error_message = "The platform adds the etcd backup and Loki buckets"
+  }
+
+  assert {
+    condition     = contains(output.app_secret_names, "dershane/grafana/admin")
+    error_message = "Terraform generates the Grafana admin password"
   }
 }
 

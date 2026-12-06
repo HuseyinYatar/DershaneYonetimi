@@ -1,6 +1,16 @@
+# Access log without the client address, the path and the query string: those can carry personal data
+# (the user search adds ?q=<name>), and Alloy ships every line of this container to Loki. One JSON object
+# per line, like the services' logs.
+log_format privacy escape=json
+    '{"time":"$time_iso8601","method":"$request_method","status":$status,'
+    '"bytes":$body_bytes_sent,"duration_s":$request_time}';
+
 server {
     listen 8080;
     root /usr/share/nginx/html;
+    access_log /dev/stdout privacy;
+    # A missing file is a normal 404, not an error line (the error log writes the client address and request).
+    log_not_found off;
 
     location = /healthz {
         access_log off;

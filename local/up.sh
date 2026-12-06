@@ -4,27 +4,35 @@
 #   local/up.sh --build    rebuild the service images first (after code changes)
 #   local/up.sh --seed     then load the demo data (local/seed/seed.mjs, needs Node 22+)
 #   local/up.sh --reset    wipe volumes (databases, Floci, Terraform state) first
+#   local/up.sh --observability   also Prometheus, Loki, Alloy and Grafana (http://localhost:3001)
 #   local/up.sh down       stop the containers (data kept)
 # floci-init runs on every start: ~10 s no-op, since Floci persists to the floci-data volume. Only after
 # --reset does it create every queue again (~25 s each, 2-3 min in total).
 set -euo pipefail
 
 cd "$(dirname "$0")"
-compose() { docker compose -f docker-compose.yml --profile services "$@"; }
+observability=false
+profiles=(--profile services)
+for arg in "$@"; do
+  if [[ "$arg" == --observability ]]; then observability=true; profiles+=(--profile observability); fi
+done
+compose() { docker compose -f docker-compose.yml "${profiles[@]}" "$@"; }
 
 seed=false
 build=()
 for arg in "$@"; do
   case "$arg" in
-    down) compose stop; exit 0 ;;
+    down) docker compose -f docker-compose.yml --profile services --profile observability stop; exit 0 ;;
     --reset) compose down -v ;;
     --build) build=(--build) ;;
     --seed) seed=true ;;
+    --observability) ;;
     *) echo "Unknown argument: $arg" >&2; exit 2 ;;
   esac
 done
 
-compose up -d "${build[@]}"
+# ${a[@]+...}: macOS bash 3.2 treats an empty array as unset under set -u.
+compose up -d ${build[@]+"${build[@]}"}
 
 # name -> readiness URL (Java: management port, Python: API port)
 checks=(
@@ -58,3 +66,9 @@ Backend is up.
   Mailpit   http://localhost:8025
   Frontend  cd frontend && npm run dev  ->  http://localhost:3000
 EOF
+if $observability; then
+  cat <<'EOF'
+  Grafana     http://localhost:3001  (admin / admin; Dashboards > Dershane > Servisler: genel bakış)
+  Prometheus  http://localhost:9090/targets
+EOF
+fi

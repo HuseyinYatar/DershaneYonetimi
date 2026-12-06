@@ -1,0 +1,15 @@
+# Same data sources and uids as in the cluster (prometheus from kube-prometheus-stack, loki from
+# k8s/platform/monitoring/values.yaml), so the dashboards' queries find them by uid.
+apiVersion: 1
+datasources:
+  - name: Prometheus
+    type: prometheus
+    uid: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+  - name: Loki
+    type: loki
+    uid: loki
+    access: proxy
+    url: http://loki:3100
