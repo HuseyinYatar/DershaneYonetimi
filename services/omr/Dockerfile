@@ -4,7 +4,7 @@
 # Uploads larger than 1 MB are spooled to /tmp while they are parsed; with a read-only root
 # filesystem in Kubernetes, /tmp needs an emptyDir.
 
-FROM python:3.14-slim AS builder
+FROM python:3.14-slim@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604 AS builder
 COPY --from=ghcr.io/astral-sh/uv:0.13.1 /uv /bin/uv
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
 WORKDIR /app
@@ -13,7 +13,7 @@ RUN uv sync --frozen --no-dev --no-install-project
 COPY src ./src
 RUN uv sync --frozen --no-dev
 
-FROM python:3.14-slim
+FROM python:3.14-slim@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604
 # Debian security fixes the base image does not carry yet (the Trivy step fails on HIGH/CRITICAL).
 # pip (with the urllib3, msgpack and setuptools code vendored in it) only installs packages; the
 # service runs from /app/.venv, so the base interpreter's pip and ensurepip are removed.
