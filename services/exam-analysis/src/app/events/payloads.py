@@ -95,7 +95,7 @@ class GuardianUnlinked(ApiModel):
 class OmrResultReady(ApiModel):
     """The optical reading service read a sheet a student scanned with the phone (one sheet per event).
 
-    The result line (omr-canonical-v1) is stored in the file service as OMR_RESULT under
+    The result line (omr-canonical-v2) is stored in the file service as OMR_RESULT under
     result_file_id; the worker downloads it with the exam-analysis-service account.
     """
 

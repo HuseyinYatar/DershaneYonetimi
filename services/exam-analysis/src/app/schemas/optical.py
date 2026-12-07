@@ -37,6 +37,9 @@ class OpticalFieldDefinition(BaseModel):
     answer_segments: list[FieldSlice] = Field(min_length=1)
     # File id of the photographed sheet, written by the OMR service.
     sheet_ref: FieldSlice | None = None
+    # Grade and section marked on the sheet (omr-canonical-v2), e.g. "12A". Not used for matching:
+    # rows are matched by student number only.
+    class_section: FieldSlice | None = None
     # Characters meaning "no answer". Any other character that is not the correct option is wrong,
     # so '*' (multiple marks on an OMR sheet) counts as a wrong answer.
     blank_chars: str = Field(default=" ", min_length=1)

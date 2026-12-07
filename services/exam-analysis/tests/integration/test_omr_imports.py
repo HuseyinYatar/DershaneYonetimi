@@ -121,7 +121,9 @@ class TestExamCodeAndDeadline:
         )
         assert (taken.status_code, taken.json()["code"]) == (409, "EXAM_CODE_TAKEN")
 
-        invalid = client.patch(f"{API}/mock-exams/{generated['id']}", headers=actors.admin, json={"code": "a b"})
+        invalid = client.patch(
+            f"{API}/mock-exams/{generated['id']}", headers=actors.admin, json={"code": "a b"}
+        )
         assert invalid.status_code == 422
 
     def test_admin_patches_only_the_fields_sent(self, client, actors, catalog) -> None:
@@ -139,7 +141,9 @@ class TestExamCodeAndDeadline:
         assert renamed.json()["code"] == "B2"
         assert renamed.json()["scanDeadline"] is not None
 
-        closed = client.patch(f"{API}/mock-exams/{exam['id']}", headers=actors.admin, json={"scanDeadline": None})
+        closed = client.patch(
+            f"{API}/mock-exams/{exam['id']}", headers=actors.admin, json={"scanDeadline": None}
+        )
         assert closed.json()["scanDeadline"] is None
 
         no_code = client.patch(f"{API}/mock-exams/{exam['id']}", headers=actors.admin, json={"code": None})
@@ -155,12 +159,17 @@ class TestExamCodeAndDeadline:
         open_exam = create_exam(client, actors, catalog, code="OPEN", scanDeadline=future)
         load_key(client, actors, catalog, open_exam["id"])
         create_exam(client, actors, catalog, code="NOKEY", scanDeadline=future)  # still DRAFT
-        expired = create_exam(client, actors, catalog, code="LATE", scanDeadline=iso(utcnow() - timedelta(hours=1)))
+        expired = create_exam(
+            client, actors, catalog, code="LATE", scanDeadline=iso(utcnow() - timedelta(hours=1))
+        )
         load_key(client, actors, catalog, expired["id"])
         no_deadline = create_exam(client, actors, catalog, code="NODATE")
         load_key(client, actors, catalog, no_deadline["id"])
 
-        student = {"Authorization": "Bearer " + make_token(sub=uuid.uuid4(), roles=["student"], branch_id=actors.branch_id)}
+        student = {
+            "Authorization": "Bearer "
+            + make_token(sub=uuid.uuid4(), roles=["student"], branch_id=actors.branch_id)
+        }
         response = client.get(f"{API}/mock-exams/scannable", headers=student)
         assert response.status_code == 200, response.text
         assert [exam["code"] for exam in response.json()] == ["OPEN"]
@@ -174,7 +183,9 @@ class TestExamCodeAndDeadline:
         without_branch = client.get(f"{API}/mock-exams/scannable", headers=actors.super_admin)
         assert (without_branch.status_code, without_branch.json()["code"]) == (403, "BRANCH_REQUIRED")
         named = client.get(
-            f"{API}/mock-exams/scannable", headers=actors.super_admin, params={"branchId": str(actors.branch_id)}
+            f"{API}/mock-exams/scannable",
+            headers=actors.super_admin,
+            params={"branchId": str(actors.branch_id)},
         )
         assert [exam["code"] for exam in named.json()] == ["OPEN"]
 
@@ -202,7 +213,9 @@ class TestOmrResultReady:
             student_id,
         )
 
-    @pytest.mark.parametrize("case", ["deadline_passed", "not_scannable", "exam_not_importable", "exam_not_found"])
+    @pytest.mark.parametrize(
+        "case", ["deadline_passed", "not_scannable", "exam_not_importable", "exam_not_found"]
+    )
     def test_events_the_exam_cannot_accept_are_skipped(
         self, client, actors, catalog, session_factory, exam, case, caplog
     ) -> None:
@@ -212,7 +225,9 @@ class TestOmrResultReady:
         elif case == "not_scannable":
             client.patch(f"{API}/mock-exams/{exam_id}", headers=actors.admin, json={"scanDeadline": None})
         elif case == "exam_not_importable":
-            exam_id = create_exam(client, actors, catalog, scanDeadline=iso(utcnow() + timedelta(days=1)))["id"]
+            exam_id = create_exam(client, actors, catalog, scanDeadline=iso(utcnow() + timedelta(days=1)))[
+                "id"
+            ]
         else:
             exam_id = str(uuid.uuid4())
 
@@ -221,7 +236,9 @@ class TestOmrResultReady:
         assert jobs(session_factory) == []
         assert any(case in str(record.msg) for record in caplog.records)
 
-    def test_student_of_another_branch_is_skipped(self, client, actors, session_factory, exam, make_token) -> None:
+    def test_student_of_another_branch_is_skipped(
+        self, client, actors, session_factory, exam, make_token
+    ) -> None:
         student_id = uuid.uuid4()
         other_admin = {
             "Authorization": "Bearer " + make_token(sub=uuid.uuid4(), roles=["admin", "super-admin"])
@@ -300,6 +317,34 @@ class TestOmrImportJob:
 
 
 class TestPublishLock:
+    def test_super_admin_publishes_before_the_deadline_after_confirming(
+        self, client, actors, catalog, session_factory, storage, cache
+    ) -> None:
+        ali = uuid.uuid4()
+        add_students(client, actors, {"ST7101": ali})
+        exam = create_exam(client, actors, catalog, scanDeadline=iso(utcnow() + timedelta(days=1)))
+        exam_id = exam["id"]
+        load_key(client, actors, catalog, exam_id)
+        file_service = InMemoryFileStorage()
+        file_id = uuid.uuid4()
+        file_service.put(file_id, b"ST7101AABCDEA\n", "text/plain")
+        deliver(session_factory, omr_event(exam_id, ali, file_id, utcnow()))
+        assert (
+            ImportProcessor(session_factory, storage, cache, omr_reader=file_service).process_next() is True
+        )
+        publish = f"{API}/mock-exams/{exam_id}/publish"
+
+        unconfirmed = client.post(publish, headers=actors.super_admin)
+        assert (unconfirmed.status_code, unconfirmed.json()["code"]) == (409, "SCAN_DEADLINE_NOT_PASSED")
+        confirmed = client.post(publish, headers=actors.super_admin, params={"beforeDeadline": "true"})
+        assert confirmed.status_code == 200, confirmed.text
+        assert confirmed.json()["status"] == "PUBLISHED"
+        # Published exams leave the scannable list, so no student can upload a sheet any more.
+        scannable = client.get(
+            f"{API}/mock-exams/scannable", headers=actors.super_admin, params={"branchId": exam["branchId"]}
+        )
+        assert exam_id not in [item["id"] for item in scannable.json()]
+
     def test_publishing_waits_for_the_deadline_and_open_jobs(
         self, client, actors, catalog, session_factory, storage, cache
     ) -> None:
@@ -317,6 +362,11 @@ class TestPublishLock:
 
         early = client.post(f"{API}/mock-exams/{exam_id}/publish", headers=actors.admin)
         assert (early.status_code, early.json()["code"]) == (409, "SCAN_DEADLINE_NOT_PASSED")
+        # Only a super-admin may confirm publishing before the deadline.
+        admin_early = client.post(
+            f"{API}/mock-exams/{exam_id}/publish", headers=actors.admin, params={"beforeDeadline": "true"}
+        )
+        assert (admin_early.status_code, admin_early.json()["code"]) == (409, "SCAN_DEADLINE_NOT_PASSED")
 
         # A scan that came in before the deadline and is still in the queue.
         deliver(session_factory, omr_event(exam_id, uuid.uuid4(), uuid.uuid4(), utcnow()))

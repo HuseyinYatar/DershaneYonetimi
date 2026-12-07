@@ -3,8 +3,7 @@
 # event type must add it here, otherwise SNS drops the event before it reaches the queue. A new
 # queue or topic also needs its IAM entry in local.service_access (main.tf).
 
-# "omr": the optical reading service (not written in this repository) publishes OmrResultReady here.
-# It has no IAM entry in local.service_access yet; it gets one when the service is deployed.
+# "omr": the optical reading service (services/omr) publishes OmrResultReady here.
 topics = ["user", "attendance", "task", "exam-analysis", "messaging", "omr"]
 
 subscriptions = {

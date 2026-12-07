@@ -66,16 +66,19 @@ worker died is requeued after `WORKER_STALE_JOB_TIMEOUT_SECONDS`. Liveness:
 5. Admin enters national statistics when the publisher announces them. They feed the standard-score
    model only (LGS); TYT/AYT/YDT scores come from coefficients and are there right after the import.
 6. Admin publishes → `PUBLISHED`, `ExamResultsPublished` event, weak topics recomputed.
-   Refused while the scan deadline is ahead (`SCAN_DEADLINE_NOT_PASSED`; move the deadline to publish
-   earlier) or an import job is waiting or running (`IMPORT_IN_PROGRESS`).
+   Refused while an import job is waiting or running (`IMPORT_IN_PROGRESS`), and while the scan
+   deadline is ahead (`SCAN_DEADLINE_NOT_PASSED`) unless a super-admin confirms publishing early with
+   `?beforeDeadline=true` (the frontend asks first). Branch admins wait for the deadline. A published
+   exam leaves the scannable list, so scanning ends.
    Later matches publish `StudentResultAdded` for that student only.
 
 ### Phone scans
 
 1. The student's app lists `GET /mock-exams/scannable`: exams of the token's branch with the answer
    key loaded (`KEY_READY`/`PROCESSED`) and `scanDeadline` ahead. A super-admin passes `branchId`.
-2. The optical reading service (not in this repository) reads the sheet, checks the printed code,
-   stores the result line (`omr-canonical-v1`) in the file service as `OMR_RESULT` and publishes
+2. The omr service (`services/omr`) reads the photo the student uploads, checks the marked session
+   against the exam type and the number against the student's account, stores the result line
+   (`omr-canonical-v2`) in the file service as `OMR_RESULT` and publishes
    `OmrResultReady` (`mockExamId`, `studentId`, `resultFileId`, `scannedAt`) on `omr-events`.
 3. The worker reads it from `exam-analysis-user-events` and queues an `ImportJob` (`source=OMR`) in the
    same transaction as `processed_event`. Skipped with a WARN log and
@@ -171,8 +174,10 @@ backfill as above); until then their guardians get `403`.
 | `PUT /admin/student-replicas` and `seed-students` can still fill `student_replica` | Removed once the event path below is verified end to end |
 | The reader device's file is uploaded to this service's bucket | May move to the file service (`OMR_RESULT`) like phone scans |
 
-The `omr-canonical-v1` optical format is the contract with the omr service: 12-char student
-number, booklet, 36-char sheet image file id, 200 answer columns (`*` = multiple marks, wrong).
+The `omr-canonical-v2` optical format is the contract with the omr service: 12-char student
+number, booklet, 4-char class and section (`12A`, stored in the line but not used for matching),
+36-char sheet image file id, 160 answer columns (`*` = multiple marks, wrong). `omr-canonical-v1`
+(no class and section, 200 answers) stays in the catalog for jobs queued before v2.
 
 ## Estimated scores
 

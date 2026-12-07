@@ -112,9 +112,14 @@ def upload_optical_file(
 
 @router.post("/{mock_exam_id}/publish", response_model=MockExamRead)
 def publish_results(
-    mock_exam_id: uuid.UUID, session: SessionDep, user: AdminUser, cache: CacheDep
+    mock_exam_id: uuid.UUID,
+    session: SessionDep,
+    user: AdminUser,
+    cache: CacheDep,
+    # A super-admin confirmed publishing while students may still scan (the frontend asks first).
+    before_deadline: Annotated[bool, Query(alias="beforeDeadline")] = False,
 ) -> MockExam:
-    return mock_exam_service.publish(session, user, mock_exam_id, cache)
+    return mock_exam_service.publish(session, user, mock_exam_id, cache, before_deadline)
 
 
 @router.get("/{mock_exam_id}/statistics", response_model=list[StatisticRead])
