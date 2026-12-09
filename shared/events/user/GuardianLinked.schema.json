@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://dershane.local/events/user/GuardianLinked.schema.json",
   "title": "GuardianLinked (schemaVersion 1)",
-  "description": "A guardian is linked to a student, or the relationship of an existing link changed. A student has at most one guardian; when the guardian is replaced, GuardianUnlinked for the old one comes first. Consumer: notification.",
+  "description": "A guardian is linked to a student, or the relationship of an existing link changed. A student has at most one guardian; when the guardian is replaced, GuardianUnlinked for the old one comes first. Consumers: notification, attendance, task, exam-analysis.",
   "type": "object",
   "additionalProperties": false,
   "required": ["guardianId", "studentId", "relationship"],

@@ -3,15 +3,18 @@ import { Navigate, Outlet, Route, Routes } from "react-router";
 import { RequireAuth } from "@/auth/RequireAuth";
 import { RequireRole } from "@/auth/RequireRole";
 import { useActor } from "@/auth/useActor";
+import { NotFoundPage } from "@/components/NotFoundPage";
 import { Placeholder } from "@/components/Placeholder";
 import { AppShell } from "@/components/layout/AppShell";
 import { AttendancePage } from "@/features/attendance/AttendancePage";
 import { AdminClassroomDetailPage } from "@/features/classrooms/AdminClassroomDetailPage";
 import { AdminClassroomsPage } from "@/features/classrooms/AdminClassroomsPage";
 import { ClassroomDetailPage } from "@/features/classrooms/ClassroomDetailPage";
+import { GuardianHome } from "@/features/children/GuardianHome";
 import { ClassroomsPage } from "@/features/classrooms/ClassroomsPage";
 import { DashboardPage } from "@/features/dashboard/DashboardPage";
 import { ExcusesPage } from "@/features/excuses/ExcusesPage";
+import { GuardianExcusesPage } from "@/features/excuses/GuardianExcusesPage";
 import { ExamDetailPage } from "@/features/exams/ExamDetailPage";
 import { ExamsPage } from "@/features/exams/ExamsPage";
 import { GivenTaskDetailPage } from "@/features/given-tasks/GivenTaskDetailPage";
@@ -42,6 +45,7 @@ function Home() {
   if (actor?.roles.includes("admin")) return <Navigate to="/users" replace />;
   if (actor?.roles.includes("student")) return <Navigate to={`/students/${actor.id}`} replace />;
   if (actor?.roles.includes("teacher")) return <TeacherOverviewPage />;
+  if (actor?.roles.includes("guardian")) return <GuardianHome />;
   return <Placeholder title="Yakında" />;
 }
 
@@ -53,7 +57,7 @@ export function App() {
           <Route index element={<Home />} />
           <Route
             element={
-              <RequireRole roles={["student", "teacher", "admin"]}>
+              <RequireRole roles={["student", "teacher", "admin", "guardian"]}>
                 <Outlet />
               </RequireRole>
             }
@@ -84,7 +88,26 @@ export function App() {
             <Route path="tasks" element={<TasksPage />} />
             <Route path="tasks/:assignmentId" element={<TaskDetailPage />} />
             <Route path="attendance" element={<AttendancePage />} />
+          </Route>
+          <Route
+            element={
+              <RequireRole roles={["student", "guardian"]}>
+                <Outlet />
+              </RequireRole>
+            }
+          >
             <Route path="notifications" element={<NotificationsPage />} />
+          </Route>
+          {/* A guardian opens the child's pages under /students/{id}; the student's own are at /attendance. */}
+          <Route
+            element={
+              <RequireRole roles={["guardian"]}>
+                <Outlet />
+              </RequireRole>
+            }
+          >
+            <Route path="students/:studentId/attendance" element={<AttendancePage />} />
+            <Route path="students/:studentId/excuses" element={<GuardianExcusesPage />} />
           </Route>
           <Route
             element={
@@ -135,7 +158,7 @@ export function App() {
             <Route path="schedules" element={<SchedulesPage />} />
             <Route path="excuses" element={<ExcusesPage />} />
           </Route>
-          <Route path="*" element={<p>Sayfa bulunamadı.</p>} />
+          <Route path="*" element={<NotFoundPage />} />
         </Route>
       </Routes>
     </RequireAuth>

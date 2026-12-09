@@ -76,6 +76,22 @@ class StudentRemovedFromClassroom(ApiModel):
     end_date: date
 
 
+class GuardianLinked(ApiModel):
+    """A guardian was linked to a student, or replaced the previous one (user service). The
+    relationship in the event (MOTHER, FATHER ...) is not needed here and is not read."""
+
+    guardian_id: uuid.UUID
+    student_id: uuid.UUID
+
+
+class GuardianUnlinked(ApiModel):
+    """A guardian's link to a student was removed (user service). When a guardian is replaced, this
+    comes for the old guardian before GuardianLinked for the new one."""
+
+    guardian_id: uuid.UUID
+    student_id: uuid.UUID
+
+
 class OmrResultReady(ApiModel):
     """The optical reading service read a sheet a student scanned with the phone (one sheet per event).
 
@@ -98,5 +114,7 @@ CONSUMED_EVENTS: dict[str, type[ApiModel]] = {
     "UserUpdated": UserUpdated,
     "StudentAddedToClassroom": StudentAddedToClassroom,
     "StudentRemovedFromClassroom": StudentRemovedFromClassroom,
+    "GuardianLinked": GuardianLinked,
+    "GuardianUnlinked": GuardianUnlinked,
     "OmrResultReady": OmrResultReady,
 }

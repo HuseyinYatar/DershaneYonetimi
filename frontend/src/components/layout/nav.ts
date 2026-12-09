@@ -36,8 +36,9 @@ const MESSAGES: NavItem = {
   messageBadge: true,
 };
 
-// Menu only; the services decide what a role may actually do. Guardians get no items yet.
-export function navForRoles(roles: Role[], userId: string): NavItem[] {
+// Menu only; the services decide what a role may actually do. `childId` is the guardian's selected
+// child (see useSelectedChildId); a guardian without one gets the notifications only.
+export function navForRoles(roles: Role[], userId: string, childId?: string): NavItem[] {
   if (roles.includes("admin") && !roles.includes("student")) {
     return [
       { label: "Kullanıcılar", to: "/users", icon: Users, tab: true, prefix: true },
@@ -64,6 +65,25 @@ export function navForRoles(roles: Role[], userId: string): NavItem[] {
       { label: "Sınıflarım", to: "/classrooms", icon: School, tab: true, prefix: true },
       { label: "Denemeler", to: "/exams", icon: FileText, tab: false, prefix: true },
       MESSAGES,
+    ];
+  }
+  if (roles.includes("guardian") && !roles.includes("student")) {
+    const notifications: NavItem = {
+      label: "Bildirimler",
+      to: childId ? `/notifications?student=${childId}` : "/notifications",
+      icon: Bell,
+      tab: false,
+      badge: true,
+    };
+    if (!childId)
+      return [{ label: "Ana sayfa", to: "/", icon: LayoutDashboard, tab: true }, notifications];
+    const child = `/students/${childId}`;
+    return [
+      { label: "Ana sayfa", to: child, icon: LayoutDashboard, tab: true },
+      { label: "Denemeler", to: `${child}/results`, icon: FileText, tab: true, prefix: true },
+      { label: "Yoklama", to: `${child}/attendance`, icon: CalendarCheck, tab: true },
+      { label: "Mazeretler", to: `${child}/excuses`, icon: FileCheck, tab: true },
+      notifications,
     ];
   }
   if (!roles.includes("student")) return [];

@@ -3,13 +3,16 @@ import { Link } from "react-router";
 import { useUnreadCount } from "@/api/queries/notification";
 import { useMe } from "@/api/queries/user";
 import { useActor } from "@/auth/useActor";
+import { useSelectedChildId } from "@/components/ChildSwitcher";
 import { initialsOf } from "@/lib/format";
 
 // Round icon buttons top right: bell (violet dot when there is something unread) and avatar.
-// Only students are notified, so only they get the bell.
+// Only students and guardians are notified, so only they get the bell.
 export function HeaderActions() {
-  const showBell = !!useActor()?.roles.includes("student");
+  const actor = useActor();
+  const showBell = !!actor?.roles.some((role) => role === "student" || role === "guardian");
   const unread = useUnreadCount(showBell).data ?? 0;
+  const childId = useSelectedChildId();
   const me = useMe().data;
   const fullName = [me?.firstName, me?.lastName].filter(Boolean).join(" ");
 
@@ -17,7 +20,7 @@ export function HeaderActions() {
     <div className="flex items-center gap-2">
       {showBell && (
         <Link
-          to="/notifications"
+          to={childId ? `/notifications?student=${childId}` : "/notifications"}
           aria-label={unread > 0 ? `Bildirimler, ${unread} okunmamış` : "Bildirimler"}
           className="relative inline-flex size-10 items-center justify-center rounded-full border border-line bg-white"
         >

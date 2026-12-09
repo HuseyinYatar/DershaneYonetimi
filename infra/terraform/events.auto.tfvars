@@ -9,10 +9,11 @@ topics = ["user", "attendance", "task", "exam-analysis", "messaging", "omr"]
 
 subscriptions = {
   # Despite the name, also receives the phone scans (OmrResultReady): one queue per consumer.
+  # Guardian links decide which guardian may read a student's results.
   "exam-analysis-user-events" = [
     {
       topic       = "user"
-      event_types = ["UserUpdated", "StudentAddedToClassroom", "StudentRemovedFromClassroom"]
+      event_types = ["UserUpdated", "StudentAddedToClassroom", "StudentRemovedFromClassroom", "GuardianLinked", "GuardianUnlinked"]
     },
     {
       topic       = "omr"

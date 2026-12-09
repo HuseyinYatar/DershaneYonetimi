@@ -5,6 +5,8 @@ import { useUnreadMessages } from "@/api/queries/messaging";
 import { useUnreadCount } from "@/api/queries/notification";
 import { useActor } from "@/auth/useActor";
 import { useLogout } from "@/auth/useLogout";
+import { ChildSwitcher, useSelectedChildId } from "@/components/ChildSwitcher";
+import { StudentRouteGuard } from "@/components/StudentRouteGuard";
 import { cn } from "@/lib/utils";
 import { ChatRealtime } from "./ChatRealtime";
 import { HeaderActions } from "./HeaderActions";
@@ -157,13 +159,16 @@ function TabBar({
 export function AppShell() {
   const actor = useActor();
   const logout = useLogout();
-  const unread = useUnreadCount(!!actor?.roles.includes("student")).data ?? 0;
+  // Students and guardians are notified; teachers and admins are not.
+  const notified = !!actor?.roles.some((role) => role === "student" || role === "guardian");
+  const unread = useUnreadCount(notified).data ?? 0;
   // Students and teachers chat; the socket and the unread count exist only for them.
   const chats = !!actor?.roles.some((role) => role === "student" || role === "teacher");
   const unreadMessages = useUnreadMessages(chats);
   const countFor = (item: NavItem) =>
     item.badge ? unread : item.messageBadge ? unreadMessages : 0;
-  const items = actor ? navForRoles(actor.roles, actor.id) : [];
+  const childId = useSelectedChildId();
+  const items = actor ? navForRoles(actor.roles, actor.id, childId) : [];
   const home = actor && items.length > 0 ? items[0].to : "/";
 
   return (
@@ -200,7 +205,10 @@ export function AppShell() {
             </Link>
             <HeaderActions />
           </div>
-          <Outlet />
+          <StudentRouteGuard>
+            <ChildSwitcher />
+            <Outlet />
+          </StudentRouteGuard>
         </main>
       </div>
       {items.length > 0 && <TabBar items={items} countFor={countFor} onLogout={logout} />}
