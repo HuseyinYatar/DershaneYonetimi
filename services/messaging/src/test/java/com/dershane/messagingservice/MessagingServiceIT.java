@@ -226,6 +226,14 @@ class MessagingServiceIT {
     assertThat(read.getHeaders().getContentType()).isEqualTo(MediaType.IMAGE_PNG);
     assertThat(read.getHeaders().getCacheControl()).isEqualTo("no-store");
     assertThat(read.getHeaders().getFirst("X-Content-Type-Options")).isEqualTo("nosniff");
+    assertThat(
+            jdbc.queryForObject(
+                "select payload->'data'->>'fileId' from outbox_event"
+                    + " where event_type = 'PhotoAttached' and payload->'data'->>'messageId' = ?",
+                String.class,
+                message.get("id").asString()))
+        .as("the file service is told the photo belongs to a message")
+        .isEqualTo(message.get("fileId").asString());
 
     ResponseEntity<JsonNode> stranger =
         call("GET", photoPath, token(UUID.randomUUID(), "student"), null, null);
@@ -284,6 +292,14 @@ class MessagingServiceIT {
         sendPhoto(student(), conversationId, new byte[] {1}, null, null);
 
     assertThat(photo.getStatusCode().value()).isEqualTo(503);
+    assertThat(
+            jdbc.queryForObject(
+                "select count(*) from outbox_event where event_type = 'PhotoAttached'"
+                    + " and payload->'data'->>'conversationId' = ?",
+                Integer.class,
+                conversationId))
+        .as("no message, so no photo is confirmed")
+        .isZero();
     assertThat(send(student(), conversationId, "text still works").getStatusCode().value())
         .isEqualTo(201);
     assertThat(messages(conversationId, "")).hasSize(1);

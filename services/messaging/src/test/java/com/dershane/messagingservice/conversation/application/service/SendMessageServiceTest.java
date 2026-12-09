@@ -106,6 +106,22 @@ class SendMessageServiceTest {
   }
 
   @Test
+  void aPhotoMessageTellsTheFileServiceItsPhotoIsInUse() {
+    when(presence.isOnline(teacherId)).thenReturn(true);
+    UUID fileId = UUID.randomUUID();
+
+    MessageView sent =
+        service.send(
+            student, conversation.getId(), new SendMessageCommand(MessageType.PHOTO, null, fileId));
+
+    ArgumentCaptor<IntegrationEvent> event = ArgumentCaptor.forClass(IntegrationEvent.class);
+    verify(events).publish(event.capture());
+    assertThat(event.getValue())
+        .isEqualTo(
+            new IntegrationEvent.PhotoAttached(fileId, sent.id(), conversation.getId(), NOW));
+  }
+
+  @Test
   void anOnlineRecipientGetsNoEvent() {
     when(presence.isOnline(teacherId)).thenReturn(true);
 

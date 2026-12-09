@@ -10,7 +10,8 @@ import java.util.UUID;
  *
  * <p>Payloads carry identifiers only: no message text, no names (KVKK).
  */
-public sealed interface IntegrationEvent permits IntegrationEvent.NewMessage {
+public sealed interface IntegrationEvent
+    permits IntegrationEvent.NewMessage, IntegrationEvent.PhotoAttached {
 
   @JsonIgnore
   EventType type();
@@ -27,6 +28,24 @@ public sealed interface IntegrationEvent permits IntegrationEvent.NewMessage {
     @Override
     public EventType type() {
       return EventType.NEW_MESSAGE;
+    }
+
+    @Override
+    public UUID aggregateId() {
+      return messageId;
+    }
+  }
+
+  /**
+   * A photo stored in the file service now belongs to a committed message. The file service
+   * confirms the file; a photo never confirmed (the send failed after the upload) is deleted.
+   */
+  record PhotoAttached(UUID fileId, UUID messageId, UUID conversationId, Instant attachedAt)
+      implements IntegrationEvent {
+
+    @Override
+    public EventType type() {
+      return EventType.PHOTO_ATTACHED;
     }
 
     @Override

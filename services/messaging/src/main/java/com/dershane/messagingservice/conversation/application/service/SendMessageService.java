@@ -67,6 +67,12 @@ class SendMessageService implements SendMessageUseCase {
                 command.fileId(),
                 now));
     readState.advance(conversationId, actor.id(), seq);
+    if (message.getFileId() != null) {
+      // Same transaction as the message: the file service learns of exactly the committed photos.
+      events.publish(
+          new IntegrationEvent.PhotoAttached(
+              message.getFileId(), message.getId(), conversationId, message.getSentAt()));
+    }
 
     if (recipientOnline) {
       log.atDebug()

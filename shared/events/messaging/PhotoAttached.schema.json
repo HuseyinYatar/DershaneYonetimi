@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dershane.local/events/messaging/PhotoAttached.schema.json",
+  "title": "PhotoAttached (schemaVersion 1)",
+  "description": "A chat photo stored in the file service (purpose MESSAGE_PHOTO) now belongs to a committed message. Written in the same transaction as the message, so a photo whose send failed after the upload never gets this event. Consumer: file (marks the file confirmed; unconfirmed MESSAGE_PHOTO files are deleted after 7 days). Identifiers only.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "fileId",
+    "messageId",
+    "conversationId",
+    "attachedAt"
+  ],
+  "properties": {
+    "fileId": {
+      "$ref": "#/$defs/uuid"
+    },
+    "messageId": {
+      "$ref": "#/$defs/uuid"
+    },
+    "conversationId": {
+      "$ref": "#/$defs/uuid"
+    },
+    "attachedAt": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z$"
+    }
+  },
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    }
+  }
+}
