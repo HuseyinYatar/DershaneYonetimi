@@ -5,11 +5,12 @@ import type { ChatMessage } from "@/lib/chat";
 const photo = vi.hoisted(() => ({
   state: { data: undefined as Blob | undefined, isError: false },
   enabled: [] as boolean[],
+  refetch: vi.fn(),
 }));
 vi.mock("@/api/queries/messaging", () => ({
   useMessagePhoto: (_conversationId: string, _messageId: string, enabled: boolean) => {
     photo.enabled.push(enabled);
-    return photo.state;
+    return { ...photo.state, refetch: photo.refetch };
   },
 }));
 
@@ -18,6 +19,7 @@ import { MessageBubble } from "./MessageBubble";
 beforeEach(() => {
   photo.state = { data: undefined, isError: false };
   photo.enabled = [];
+  photo.refetch.mockClear();
   URL.createObjectURL = vi.fn(() => "blob:photo");
   URL.revokeObjectURL = vi.fn();
 });
@@ -128,10 +130,12 @@ describe("MessageBubble photo", () => {
     expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:photo");
   });
 
-  it("says so when the photo cannot be fetched", () => {
+  it("says so when the photo cannot be fetched and offers another try", () => {
     photo.state = { data: undefined, isError: true };
     show(photoMessage());
     expect(screen.getByText("Fotoğraf alınamadı.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Tekrar dene" }));
+    expect(photo.refetch).toHaveBeenCalledOnce();
   });
 
   it("shows a photo without a caption as the photo alone", async () => {

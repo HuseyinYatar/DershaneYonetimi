@@ -41,9 +41,16 @@ export function MessagePhoto({
     <div ref={holder}>
       {photo.isError ? (
         <div
-          className={`${BOX} grid place-items-center bg-sub px-3 text-center text-[13px] text-dim`}
+          className={`${BOX} flex flex-col items-center justify-center gap-2 bg-sub px-3 text-center text-[13px] text-dim`}
         >
           Fotoğraf alınamadı.
+          <button
+            type="button"
+            onClick={() => void photo.refetch()}
+            className="h-8 rounded-full border border-line bg-white px-3 font-medium text-ink"
+          >
+            Tekrar dene
+          </button>
         </div>
       ) : url ? (
         <button
