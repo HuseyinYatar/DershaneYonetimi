@@ -161,6 +161,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mock-exams/scannable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Scannable Exams */
+        get: operations["list_scannable_exams_api_v1_mock_exams_scannable_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mock-exams/{mock_exam_id}": {
         parameters: {
             query?: never;
@@ -175,7 +192,8 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /** Update Mock Exam */
+        patch: operations["update_mock_exam_api_v1_mock_exams__mock_exam_id__patch"];
         trace?: never;
     };
     "/api/v1/mock-exams/{mock_exam_id}/answer-key": {
@@ -673,6 +691,10 @@ export interface components {
             startedAt: string | null;
             /** Finishedat */
             finishedAt: string | null;
+            /** Attempts */
+            attempts: number;
+            /** Nextattemptat */
+            nextAttemptAt: string | null;
         };
         /**
          * ImportSource
@@ -719,6 +741,10 @@ export interface components {
              */
             branchId: string;
             scoringSource: components["schemas"]["ScoringSource"];
+            /** Code */
+            code?: string | null;
+            /** Scandeadline */
+            scanDeadline?: string | null;
         };
         /** MockExamRead */
         MockExamRead: {
@@ -753,6 +779,20 @@ export interface components {
              * Format: date-time
              */
             createdAt: string;
+            /** Code */
+            code: string;
+            /** Scandeadline */
+            scanDeadline: string | null;
+        };
+        /**
+         * MockExamUpdate
+         * @description PATCH: only the fields sent are changed. scanDeadline: null closes scanning.
+         */
+        MockExamUpdate: {
+            /** Code */
+            code?: string | null;
+            /** Scandeadline */
+            scanDeadline?: string | null;
         };
         /** NationalStatisticItem */
         NationalStatisticItem: {
@@ -797,6 +837,7 @@ export interface components {
             /** Answersegments */
             answerSegments: components["schemas"]["FieldSlice"][];
             sheetRef?: components["schemas"]["FieldSlice"] | null;
+            classSection?: components["schemas"]["FieldSlice"] | null;
             /**
              * Blankchars
              * @default
@@ -855,6 +896,36 @@ export interface components {
             subjectId: string;
             /** Net */
             net: string;
+        };
+        /**
+         * ScannableExamRead
+         * @description An exam a student can scan the answer sheet for now (answer key ready, deadline ahead).
+         */
+        ScannableExamRead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Code */
+            code: string;
+            /** Name */
+            name: string;
+            /**
+             * Examtypeid
+             * Format: uuid
+             */
+            examTypeId: string;
+            /**
+             * Examdate
+             * Format: date
+             */
+            examDate: string;
+            /**
+             * Scandeadline
+             * Format: date-time
+             */
+            scanDeadline: string;
         };
         /**
          * ScorePart
@@ -1771,6 +1842,37 @@ export interface operations {
             };
         };
     };
+    list_scannable_exams_api_v1_mock_exams_scannable_get: {
+        parameters: {
+            query?: {
+                branchId?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScannableExamRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_mock_exam_api_v1_mock_exams__mock_exam_id__get: {
         parameters: {
             query?: never;
@@ -1781,6 +1883,41 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MockExamRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_mock_exam_api_v1_mock_exams__mock_exam_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                mock_exam_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MockExamUpdate"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -1937,7 +2074,9 @@ export interface operations {
     };
     publish_results_api_v1_mock_exams__mock_exam_id__publish_post: {
         parameters: {
-            query?: never;
+            query?: {
+                beforeDeadline?: boolean;
+            };
             header?: never;
             path: {
                 mock_exam_id: string;

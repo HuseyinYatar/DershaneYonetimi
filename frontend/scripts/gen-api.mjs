@@ -9,6 +9,7 @@ const SERVICES = {
   task: "http://localhost:8084/v3/api-docs",
   "exam-analysis": "http://localhost:8001/openapi.json",
   notification: "http://localhost:8003/openapi.json",
+  omr: "http://localhost:8005/openapi.json",
 };
 
 const outDir = new URL("../src/api/schema/", import.meta.url);

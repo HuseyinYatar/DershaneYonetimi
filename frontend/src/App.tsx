@@ -21,6 +21,7 @@ import { GivenTaskDetailPage } from "@/features/given-tasks/GivenTaskDetailPage"
 import { GivenTasksPage } from "@/features/given-tasks/GivenTasksPage";
 import { NewTaskPage } from "@/features/given-tasks/NewTaskPage";
 import { NotificationsPage } from "@/features/notifications/NotificationsPage";
+import { OmrScanPage } from "@/features/omr-scan/OmrScanPage";
 import { ResultDetailPage } from "@/features/results/ResultDetailPage";
 import { ResultsPage } from "@/features/results/ResultsPage";
 import { SchedulesPage } from "@/features/schedules/SchedulesPage";
@@ -78,6 +79,7 @@ export function App() {
             <Route path="tasks" element={<TasksPage />} />
             <Route path="tasks/:assignmentId" element={<TaskDetailPage />} />
             <Route path="attendance" element={<AttendancePage />} />
+            <Route path="omr-scan" element={<OmrScanPage />} />
           </Route>
           <Route
             element={

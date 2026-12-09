@@ -40,7 +40,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
 
   // The safe choice has the focus, so a stray Enter never confirms a removal.
   useEffect(() => {
-    if (request) cancelButton.current?.focus();
+    if (request) (cancelButton.current ?? confirmButton.current)?.focus();
   }, [request]);
 
   useEffect(() => () => requestRef.current?.resolve(false), []);
@@ -82,14 +82,16 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
               </p>
             )}
             <div className="mt-5 flex justify-end gap-2">
-              <button
-                ref={cancelButton}
-                type="button"
-                onClick={() => settle(false)}
-                className="inline-flex h-10 items-center rounded-full border border-line bg-white px-5 text-sm font-medium hover:border-[#cfd2d9]"
-              >
-                Vazgeç
-              </button>
+              {!request.options.notice && (
+                <button
+                  ref={cancelButton}
+                  type="button"
+                  onClick={() => settle(false)}
+                  className="inline-flex h-10 items-center rounded-full border border-line bg-white px-5 text-sm font-medium hover:border-[#cfd2d9]"
+                >
+                  Vazgeç
+                </button>
+              )}
               <button
                 ref={confirmButton}
                 type="button"

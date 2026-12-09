@@ -1,7 +1,7 @@
 # file
 
 Stores homework attachments, homework submissions, chat photos, and the answer sheet photos and
-text files the optical reading service produces. Contents are in S3 (Floci locally), metadata and who a file is shared with in
+text files the omr service produces. Contents are in S3 (Floci locally), metadata and who a file is shared with in
 PostgreSQL. Python 3.14, FastAPI, SQLAlchemy 2, Alembic, Pillow.
 
 ## What is stored and who sees it

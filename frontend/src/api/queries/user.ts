@@ -47,7 +47,7 @@ export function useMyChildren(enabled = true) {
   });
 }
 
-// Teachers: the classrooms they teach.
+// Teachers: the classrooms they teach. Students: their active classroom.
 export function useMyClassrooms(enabled = true) {
   return useQuery({
     queryKey: ["user", "my-classrooms"],
