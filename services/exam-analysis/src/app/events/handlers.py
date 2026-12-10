@@ -53,7 +53,7 @@ STUDENT_ROLE = "STUDENT"
 
 
 class EventHandlers:
-    def __init__(self, omr_optical_format_code: str = "omr-canonical-v1") -> None:
+    def __init__(self, omr_optical_format_code: str = "omr-canonical-v2") -> None:
         self._omr_optical_format_code = omr_optical_format_code
         self._routes: dict[str, Callable[[Session, Any], None]] = {
             "UserUpdated": self._user_updated,

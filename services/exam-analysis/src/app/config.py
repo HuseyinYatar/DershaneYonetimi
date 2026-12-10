@@ -35,7 +35,7 @@ class Settings(BaseSettings):
     file_client_id: str = "exam-analysis-service"
     file_client_secret: str | None = None
     # Optical format of the rows the optical reading service writes (seed/catalog.json).
-    omr_optical_format_code: str = "omr-canonical-v1"
+    omr_optical_format_code: str = "omr-canonical-v2"
     # Wait before the 2nd, 3rd... try of a job whose file could not be fetched; after the last one the
     # job fails. Four delays = five tries.
     import_retry_delays_seconds: list[int] = [60, 300, 900, 3600]

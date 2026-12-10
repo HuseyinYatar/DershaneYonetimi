@@ -7,6 +7,7 @@ describe("navForRoles", () => {
     expect(items.map((item) => item.label)).toEqual([
       "Özet",
       "Denemeler",
+      "Optik yükle",
       "Görevlerim",
       "Yoklama",
       "Mesajlar",

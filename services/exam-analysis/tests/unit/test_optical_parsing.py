@@ -1,4 +1,6 @@
+import json
 import uuid
+from pathlib import Path
 
 import pandas as pd
 import pytest
@@ -80,6 +82,25 @@ def test_sheet_ref_is_read_for_omr_rows() -> None:
 
     assert sheets.loc[1, "sheet_ref"] == str(sheet_id)
     assert pd.isna(sheets.loc[2, "sheet_ref"])
+
+
+def test_omr_canonical_v2_line_from_the_omr_service() -> None:
+    """The catalog's v2 layout reads the line services/omr writes (app/omr/canonical.py)."""
+    catalog = json.loads((Path(__file__).parents[2] / "seed" / "catalog.json").read_text(encoding="utf-8"))
+    raw = next(f for f in catalog["opticalFormats"] if f["code"] == "omr-canonical-v2")["fieldDefinition"]
+    definition = OpticalFieldDefinition.model_validate(raw)
+    sheet_id = uuid.uuid4()
+    line = "482".ljust(12) + "B" + "12A ".ljust(4) + str(sheet_id) + "AC* E".ljust(160)
+
+    sheets = parse_lines([line], definition).sheets
+
+    assert definition.question_count == 160
+    assert definition.class_section is not None
+    assert line[definition.class_section.start : definition.class_section.end] == "12A "
+    row = sheets.loc[1]
+    assert (row["student_no"], row["booklet"], row["sheet_ref"]) == ("482", "B", str(sheet_id))
+    assert row["answers"].startswith("AC* E")
+    assert len(row["answers"]) == 160
 
 
 def test_windows_1254_files_decode_turkish_characters() -> None:

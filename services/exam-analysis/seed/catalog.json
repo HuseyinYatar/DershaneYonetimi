@@ -244,6 +244,19 @@
         "answerSegments": [{"start": 49, "length": 200}],
         "blankChars": " "
       }
+    },
+    {
+      "code": "omr-canonical-v2",
+      "name": "Rows the omr service reads from photographed ProNET YKS-1 sheets (with class and section)",
+      "fieldDefinition": {
+        "encoding": "utf-8",
+        "studentNo": {"start": 0, "length": 12},
+        "booklet": {"start": 12, "length": 1},
+        "classSection": {"start": 13, "length": 4},
+        "sheetRef": {"start": 17, "length": 36},
+        "answerSegments": [{"start": 53, "length": 160}],
+        "blankChars": " "
+      }
     }
   ]
 }

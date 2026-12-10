@@ -3,7 +3,7 @@ import { useParams } from "react-router";
 import { useAttendanceSummary } from "@/api/queries/attendance";
 import { useStudentTytResults } from "@/api/queries/exam";
 import { useAssignments } from "@/api/queries/task";
-import { useMe } from "@/api/queries/user";
+import { useMe, useMyClassrooms } from "@/api/queries/user";
 import type { Role } from "@/auth/actor";
 import { useActor } from "@/auth/useActor";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -41,6 +41,7 @@ function OwnDashboard({ studentId }: { studentId: string }) {
   const assignments = useAssignments(studentId);
   const results = useStudentTytResults(studentId);
   const summary = useAttendanceSummary(studentId);
+  const classroom = useMyClassrooms().data?.[0]?.name;
 
   const now = new Date();
   const greeting = greetingFor(now.getHours());
@@ -50,7 +51,7 @@ function OwnDashboard({ studentId }: { studentId: string }) {
   return (
     <>
       <PageHeader
-        eyebrow={formatDateLong(now)}
+        eyebrow={classroom ? `${formatDateLong(now)} · ${classroom}` : formatDateLong(now)}
         title={me.data?.firstName ? `${greeting}, ${me.data.firstName}!` : `${greeting}!`}
       />
       <div className="mt-6">

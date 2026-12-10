@@ -1,4 +1,5 @@
 import { ChartNoAxesColumn } from "lucide-react";
+import { useState } from "react";
 import { useConfirm } from "@/lib/useConfirm";
 import { Link, useParams, useSearchParams } from "react-router";
 import {
@@ -19,6 +20,7 @@ import { PRIMARY_BUTTON } from "@/components/ui/form";
 import { SkeletonRows } from "@/components/ui/Skeleton";
 import { TableHead, TableRow, Td, Th } from "@/components/ui/Table";
 import {
+  formatDeadline,
   formatFullDateWithWeekday,
   formatInt,
   formatNet,
@@ -37,7 +39,8 @@ const RESULT_COLS =
   "grid-cols-[minmax(0,1fr)_64px] md:grid-cols-[minmax(0,1.2fr)_50px_50px_50px_70px_minmax(0,1.4fr)_60px]";
 const TOPIC_COLS = "grid-cols-[minmax(0,1fr)_64px] md:grid-cols-[minmax(0,1fr)_90px_190px]";
 
-function ResultsCard({ mockExamId }: { mockExamId: string }) {
+function ResultsCard({ mockExamId, locked }: { mockExamId: string; locked: boolean }) {
+  const ask = useConfirm();
   const results = useExamResults(mockExamId);
   const list = results.data ?? [];
 
@@ -74,6 +77,17 @@ function ResultsCard({ mockExamId }: { mockExamId: string }) {
             <Td>
               <Link
                 to={`/students/${row.studentId}/results/${mockExamId}`}
+                // The detail page serves published exams only; say so instead of opening it.
+                onClick={(event) => {
+                  if (!locked) return;
+                  event.preventDefault();
+                  void ask({
+                    title: "Sonuçlar henüz açıklanmadı",
+                    text: "Sonuçlar açıklanmadan öğrencinin detaylarını göremezsiniz.",
+                    confirmLabel: "Tamam",
+                    notice: true,
+                  });
+                }}
                 className="text-sm font-medium hover:underline"
               >
                 {row.fullName ?? "Öğrenci"}
@@ -162,11 +176,40 @@ export function ExamDetailPage() {
   const exam = useMockExam(mockExamId);
   const ask = useConfirm();
   const publish = usePublishExam(mockExamId);
-  const isAdmin = !!useActor()?.roles.includes("admin");
+  const roles = useActor()?.roles ?? [];
+  const isAdmin = roles.includes("admin");
+  const isSuperAdmin = roles.includes("super-admin");
   const [params, setParams] = useSearchParams();
   const jobId = params.get("job");
   const data = exam.data;
   const badge = data ? examBadge(data.status) : undefined;
+  // Students may still upload sheets until the scan deadline; only a super-admin may publish earlier.
+  const scanDeadline = data?.scanDeadline ? new Date(data.scanDeadline) : undefined;
+  const [openedAt] = useState(() => Date.now());
+  const scanning = !!scanDeadline && scanDeadline.getTime() > openedAt;
+
+  const onPublish = async () => {
+    // Decided at click time: the page may have been open since before the deadline.
+    if (!scanDeadline || scanDeadline.getTime() <= Date.now()) {
+      const ok = await ask({
+        title: "Sonuçlar açıklansın mı?",
+        text: "Öğrenciler ve veliler bilgilendirilir, geri alınamaz.",
+        confirmLabel: "Açıkla",
+      });
+      if (ok) publish.mutate({});
+      return;
+    }
+    const ok = await ask({
+      title: "Son okutma tarihi henüz gelmedi",
+      text:
+        `Bu denemenin son okutma tarihi ${formatDeadline(scanDeadline)}. Şimdi açıklarsanız öğrenciler ` +
+        "bu deneme için optik yükleyemez; sonuçlar öğrencilere ve velilere bildirilir, geri alınamaz. " +
+        "Yine de açıklamak istiyor musunuz?",
+      confirmLabel: "Yine de açıkla",
+      danger: true,
+    });
+    if (ok) publish.mutate({ beforeDeadline: true });
+  };
 
   return (
     <>
@@ -181,22 +224,18 @@ export function ExamDetailPage() {
           {isAdmin && data?.status === "PROCESSED" && (
             <button
               type="button"
-              disabled={publish.isPending}
-              onClick={async () => {
-                if (
-                  await ask({
-                    title: "Sonuçlar açıklansın mı?",
-                    text: "Öğrenciler ve veliler bilgilendirilir, geri alınamaz.",
-                    confirmLabel: "Açıkla",
-                  })
-                ) {
-                  publish.mutate();
-                }
-              }}
+              disabled={publish.isPending || (scanning && !isSuperAdmin)}
+              onClick={onPublish}
               className={PRIMARY_BUTTON}
             >
               {publish.isPending ? "Açıklanıyor…" : "Sonuçları açıkla"}
             </button>
+          )}
+          {isAdmin && data?.status === "PROCESSED" && scanning && (
+            <span className="text-[13px] text-dim">
+              Son okutma {formatDeadline(scanDeadline!)}
+              {isSuperAdmin ? "" : "; bu tarihten sonra açıklanabilir."}
+            </span>
           )}
         </div>
       )}
@@ -221,7 +260,7 @@ export function ExamDetailPage() {
               <NationalStatisticsCard mockExamId={mockExamId} examTypeId={data.examTypeId} />
             </>
           )}
-          <ResultsCard mockExamId={mockExamId} />
+          <ResultsCard mockExamId={mockExamId} locked={data?.status !== "PUBLISHED"} />
           <TopicsCard mockExamId={mockExamId} />
         </div>
       )}

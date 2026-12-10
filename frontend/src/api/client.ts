@@ -11,6 +11,7 @@ import type { paths as TaskPaths } from "./schema/task";
 import type { paths as ExamPaths } from "./schema/exam-analysis";
 import type { paths as NotificationPaths } from "./schema/notification";
 import type { paths as MessagingPaths } from "./schema/messaging";
+import type { paths as OmrPaths } from "./schema/omr";
 
 // Request clones taken before fetch consumes the body, so a 401 can be retried once.
 const retryable = new WeakMap<Request, Request>();
@@ -84,6 +85,7 @@ export const taskApi = createServiceClient<TaskPaths>();
 export const examApi = createServiceClient<ExamPaths>();
 export const notificationApi = createServiceClient<NotificationPaths>();
 export const messagingApi = createServiceClient<MessagingPaths>();
+export const omrApi = createServiceClient<OmrPaths>();
 
 // Returns the data or throws ApiError so TanStack Query can handle failures uniformly.
 export async function unwrap<T>(

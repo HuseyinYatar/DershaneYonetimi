@@ -115,6 +115,10 @@ spring:
               uri: ${FILE_SERVICE_URL:http://localhost:8004}
               predicates:
                 - Path=/api/v1/files/**
+            - id: omr
+              uri: ${OMR_SERVICE_URL:http://localhost:8005}
+              predicates:
+                - Path=/api/v1/omr/**
 
   lifecycle:
     timeout-per-shutdown-phase: 20s
