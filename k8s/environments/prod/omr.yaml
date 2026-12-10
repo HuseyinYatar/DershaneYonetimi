@@ -4,7 +4,7 @@
 name: omr
 image:
   repository: 423082503744.dkr.ecr.eu-central-1.amazonaws.com/omr
-  tag: 0000000000000000000000000000000000000000   # replaced by the first CI run on main
+  tag: 164d03d5a36ea60df6097251357423b98f095983
 aws:
   roleArn: arn:aws:iam::423082503744:role/dershane-prod-omr
 
