@@ -28,6 +28,16 @@ names the sender and the recipient in `viewerIds`. It reads the photo back with
 header (comma separated). The messaging service decides who sees the photo; the people in the list
 cannot fetch it from the file service themselves.
 
+## Orphaned chat photos
+
+A `MESSAGE_PHOTO` is stored as `PENDING`. The messaging service publishes `PhotoAttached` once the
+message is committed; the worker (`python -m app.worker`, queue `file-messaging-events`) marks the
+file `CONFIRMED`. `python -m app.cleanup` (daily CronJob) deletes chat photos still `PENDING` after
+`PENDING_RETENTION_DAYS` (7). Other purposes are `CONFIRMED` from the start.
+
+Apply the queue and its subscription (Terraform) before deploying this version: events published
+without a subscriber are lost, and the cleanup would then delete photos that are in use.
+
 ## API
 
 | Method and path | What it does |
@@ -84,7 +94,7 @@ uv run alembic upgrade head
 uv run uvicorn app.main:create_app --factory --port 8004
 ```
 
-In Docker: `local/up.sh` starts `file-migrate` and `file-api` (`:8004`). Swagger UI is at
+In Docker: `local/up.sh` starts `file-migrate`, `file-api` (`:8004`) and `file-worker`. Swagger UI is at
 http://localhost:8004/docs (local and dev only).
 
 `S3_PUBLIC_ENDPOINT_URL` is the address download URLs are signed for. A presigned URL's signature

@@ -18,7 +18,7 @@ locals {
     messaging     = { publish = ["messaging"], consume = ["messaging-user-events"] }
     exam-analysis = { publish = ["exam-analysis"], consume = ["exam-analysis-user-events"], buckets = ["exam-analysis-optical-files"] }
     notification  = { consume = ["notification-queue"] }
-    file          = { buckets = ["file-uploads"] }
+    file          = { consume = ["file-messaging-events"], buckets = ["file-uploads"] }
   }
 
   # One database and role per service, as in local/postgres/init.sql.

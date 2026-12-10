@@ -13,6 +13,7 @@ _MISSING_CODES = {"NoSuchKey", "404"}
 class FileStorage(Protocol):
     def put(self, file_id: uuid.UUID, content: bytes, content_type: str) -> None: ...
     def get(self, file_id: uuid.UUID) -> bytes: ...
+    def delete(self, file_id: uuid.UUID) -> None: ...
     def download_url(
         self, file_id: uuid.UUID, *, content_type: str, content_disposition: str, expires_in: int
     ) -> str: ...
@@ -53,6 +54,13 @@ class S3FileStorage:
         except BotoCoreError as exc:
             raise _unavailable(file_id, exc, "The file could not be read") from exc
 
+    def delete(self, file_id: uuid.UUID) -> None:
+        """Deleting a missing object succeeds in S3, so a repeated cleanup is harmless."""
+        try:
+            self._client.delete_object(Bucket=self._bucket, Key=self._key(file_id))
+        except (BotoCoreError, ClientError) as exc:
+            raise _unavailable(file_id, exc, "The file could not be deleted") from exc
+
     def download_url(
         self, file_id: uuid.UUID, *, content_type: str, content_disposition: str, expires_in: int
     ) -> str:
@@ -89,6 +97,9 @@ class InMemoryFileStorage:
         if file_id not in self.files:
             raise NotFoundError("FILE_NOT_FOUND", "File content not found", file_id=str(file_id))
         return self.files[file_id][0]
+
+    def delete(self, file_id: uuid.UUID) -> None:
+        self.files.pop(file_id, None)
 
     def download_url(
         self, file_id: uuid.UUID, *, content_type: str, content_disposition: str, expires_in: int

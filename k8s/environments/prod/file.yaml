@@ -21,6 +21,20 @@ web:
 service:
   port: 8000
 
+# Confirms chat photos from PhotoAttached events.
+worker:
+  enabled: true
+  command: ["python", "-m", "app.worker"]
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 256Mi }
+
+# Deletes chat photos no message ever claimed (older than 7 days).
+cronJobs:
+  - name: purge-orphan-photos
+    schedule: "0 4 * * *"
+    args: ["python", "-m", "app.cleanup"]
+
 migration:
   enabled: true
   command: ["alembic", "upgrade", "head"]
@@ -31,6 +45,7 @@ env:
   AWS_REGION: eu-central-1
   # No AWS_ENDPOINT_URL or S3_PUBLIC_ENDPOINT_URL: real S3, download URLs name the region.
   FILES_BUCKET: dershane-prod-file-uploads
+  SQS_QUEUE_NAME: file-messaging-events
   OIDC_ISSUER: https://auth.onlinecourses.site/realms/dershane
   OIDC_JWKS_URL: http://keycloak.dershane:8080/realms/dershane/protocol/openid-connect/certs
   OIDC_AUDIENCE: dershane-api

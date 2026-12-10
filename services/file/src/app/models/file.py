@@ -1,11 +1,11 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import BigInteger, ForeignKey, String, UniqueConstraint
+from sqlalchemy import BigInteger, ForeignKey, Index, String, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, enum_column, utcnow
-from app.models.enums import FileKind, FilePurpose
+from app.models.enums import FileKind, FilePurpose, FileStatus
 
 
 class StoredFile(Base):
@@ -13,7 +13,11 @@ class StoredFile(Base):
 
     __tablename__ = "file"
     # A repeated upload with the same Idempotency-Key finds the first one through this constraint.
-    __table_args__ = (UniqueConstraint("owner_id", "idempotency_key"),)
+    __table_args__ = (
+        UniqueConstraint("owner_id", "idempotency_key"),
+        # The cleanup job looks only for old unconfirmed files.
+        Index("ix_file_pending_created_at", "created_at", postgresql_where=text("status = 'PENDING'")),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
     purpose: Mapped[FilePurpose] = mapped_column(enum_column(FilePurpose, "file_purpose"))
@@ -27,6 +31,13 @@ class StoredFile(Base):
     # with the same Idempotency-Key apart from a different file sent under that key.
     source_sha256: Mapped[str] = mapped_column(String(64))
     idempotency_key: Mapped[str | None] = mapped_column(String(255))
+    # The database default marks rows that existed before this column as in use: they never get a
+    # PhotoAttached event, so as PENDING they would all be deleted.
+    status: Mapped[FileStatus] = mapped_column(
+        enum_column(FileStatus, "file_status"),
+        default=FileStatus.CONFIRMED,
+        server_default=FileStatus.CONFIRMED.value,
+    )
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
 
     def __repr__(self) -> str:

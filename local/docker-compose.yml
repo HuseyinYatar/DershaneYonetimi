@@ -440,6 +440,8 @@ services:
       AWS_REGION: eu-central-1
       # Created by floci-init (infra/terraform).
       FILES_BUCKET: file-uploads
+      # Subscribed to PhotoAttached of messaging-events (infra/terraform).
+      SQS_QUEUE_NAME: file-messaging-events
       OIDC_ISSUER: http://localhost:8180/realms/dershane
       OIDC_JWKS_URL: http://keycloak:8080/realms/dershane/protocol/openid-connect/certs
       OIDC_AUDIENCE: dershane-api
@@ -458,6 +460,21 @@ services:
         condition: service_completed_successfully
       keycloak:
         condition: service_healthy
+      floci-init:
+        condition: service_completed_successfully
+
+  # Confirms chat photos. The daily cleanup of unconfirmed ones is a CronJob in Kubernetes; here:
+  #   docker compose -f local/docker-compose.yml run --rm file-worker python -m app.cleanup
+  file-worker:
+    profiles: ["services"]
+    build: ../services/file
+    command: ["python", "-m", "app.worker"]
+    environment: *file-env
+    ports:
+      - "9103:9100"
+    depends_on:
+      file-migrate:
+        condition: service_completed_successfully
       floci-init:
         condition: service_completed_successfully
 
