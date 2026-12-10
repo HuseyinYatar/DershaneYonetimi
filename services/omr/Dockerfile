@@ -17,7 +17,10 @@ FROM python:3.14-slim@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd3190
 # Debian security fixes the base image does not carry yet (the Trivy step fails on HIGH/CRITICAL).
 # pip (with the urllib3, msgpack and setuptools code vendored in it) only installs packages; the
 # service runs from /app/.venv, so the base interpreter's pip and ensurepip are removed.
-RUN apt-get update \
+# CACHE_BUST changes on every CI run, so the cached layer never keeps stale packages.
+ARG CACHE_BUST=0
+RUN echo "$CACHE_BUST" > /dev/null \
+    && apt-get update \
     && apt-get upgrade -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/* \
     && python -m pip uninstall -y pip \

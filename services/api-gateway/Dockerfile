@@ -24,7 +24,15 @@ ARG GIT_COMMIT_SHA=unknown
 ENV GIT_COMMIT_SHA=${GIT_COMMIT_SHA} \
     JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError"
 
-RUN groupadd --system app && useradd --system --gid app --no-create-home --shell /usr/sbin/nologin app
+# Ubuntu security fixes the base image does not carry yet (the Trivy step fails on HIGH/CRITICAL).
+# CACHE_BUST changes on every CI run, so the cached layer never keeps stale packages.
+ARG CACHE_BUST=0
+RUN echo "$CACHE_BUST" > /dev/null \
+    && apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --system app \
+    && useradd --system --gid app --no-create-home --shell /usr/sbin/nologin app
 WORKDIR /app
 
 COPY --from=build /workspace/target/extracted/dependencies/ ./
