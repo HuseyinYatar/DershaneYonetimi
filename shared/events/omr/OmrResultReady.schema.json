@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://dershane.local/events/omr/OmrResultReady.schema.json",
   "title": "OmrResultReady (schemaVersion 1)",
-  "description": "The optical reading service read one answer sheet a student scanned with the phone. The result line (omr-canonical-v1) is stored in the file service as OMR_RESULT under resultFileId. Consumer: exam-analysis (queues an import job when the exam accepts scans).",
+  "description": "The omr service read one answer sheet a student uploaded. The result line (omr-canonical-v2) is stored in the file service as OMR_RESULT under resultFileId. Consumer: exam-analysis (queues an import job when the exam accepts scans).",
   "type": "object",
   "additionalProperties": false,
   "required": [

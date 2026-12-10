@@ -1,0 +1,32 @@
+{
+  "_note": "ProNET YKS-1 (Lise Grubu Cevap Kağıdı). Pixel coordinates of a 300 DPI scan (2484x3512), measured with `python -m app.cli calibrate`. Grids give the centre of their first bubble, the step to the next column and row, and how bubbles group into one answer.",
+  "form": "pronet-yks-1",
+  "size": [2484, 3512],
+  "frame": [[83, 200], [2400, 200], [2400, 3311], [83, 3311]],
+  "qr": [119, 256, 401, 538],
+  "bubbleRadius": 19,
+  "timingMarks": {"x": [2316, 2363], "firstY": 432.5, "pitch": 49.964, "count": 57},
+  "fields": {
+    "studentNo": {"origin": [690, 382], "step": [50.17, 50], "cols": 7, "rows": 10, "group": "column",
+                  "values": ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]},
+    "booklet": {"origin": [641, 982], "step": [100.33, 0], "cols": 4, "rows": 1, "group": "single",
+                "values": ["A", "B", "C", "D"]},
+    "session": {"origin": [1342, 982], "step": [201, 0], "cols": 2, "rows": 1, "group": "single",
+                "values": ["1", "2"]},
+    "grade": {"origin": [740, 1182], "step": [0, 50], "cols": 1, "rows": 5, "group": "single",
+              "values": ["9", "10", "11", "12", "M"]},
+    "section": {"origin": [791, 1182], "step": [50, 50], "cols": 2, "rows": 10, "group": "single",
+                "values": ["A", "B", "C", "D", "E", "F", "G", "H", "I", "İ",
+                           "J", "K", "L", "M", "N", "O", "Ö", "P", "R", "S"]}
+  },
+  "answerBlocks": [
+    {"origin": [1142.7, 1281], "step": [49.8, 49.97], "cols": 5, "rows": 40, "group": "row", "values": ["A", "B", "C", "D", "E"]},
+    {"origin": [1443, 1281], "step": [49.8, 49.97], "cols": 5, "rows": 40, "group": "row", "values": ["A", "B", "C", "D", "E"]},
+    {"origin": [1744, 1281], "step": [49.8, 49.97], "cols": 5, "rows": 40, "group": "row", "values": ["A", "B", "C", "D", "E"]},
+    {"origin": [2044, 1281], "step": [49.8, 49.97], "cols": 5, "rows": 40, "group": "row", "values": ["A", "B", "C", "D", "E"]}
+  ],
+  "sessions": {
+    "1": {"examType": "TYT", "questions": [40, 20, 40, 20]},
+    "2": {"examType": "AYT", "questions": [40, 40, 40, 40]}
+  }
+}

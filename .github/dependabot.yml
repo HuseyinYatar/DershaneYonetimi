@@ -12,6 +12,7 @@ updates:
       - /services/file
       - /services/messaging
       - /services/notification
+      - /services/omr
       - /services/task
       - /services/user
     schedule:

@@ -8,6 +8,7 @@ import {
   ListChecks,
   School,
   MessageCircle,
+  ScanLine,
   Users,
   type LucideIcon,
 } from "lucide-react";
@@ -96,6 +97,8 @@ export function navForRoles(roles: Role[], userId: string, childId?: string): Na
       tab: true,
       prefix: true,
     },
+    // Phones open this from "Daha fazla" and from the button on the Denemeler page.
+    { label: "Optik yükle", to: "/omr-scan", icon: ScanLine, tab: false },
     { label: "Görevlerim", to: "/tasks", icon: ListChecks, tab: true, prefix: true },
     { label: "Yoklama", to: "/attendance", icon: CalendarCheck, tab: true },
     MESSAGES,

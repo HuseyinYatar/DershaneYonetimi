@@ -33,7 +33,10 @@ def ensure_code_free(
     if exam_id is not None:
         statement = statement.where(MockExam.id != exam_id)
     if session.scalar(statement) is not None:
-        raise ConflictError("EXAM_CODE_TAKEN", "Another exam of the branch has this code", branch_id=str(branch_id))
+        raise ConflictError(
+            "EXAM_CODE_TAKEN", "Another exam of the branch has this code", branch_id=str(branch_id)
+        )
+
 
 # Burada exam create etmek icin rol yetkilendirmesi isteniyor da buna gerek var mı emin değilim
 # ilerde exam i direkt bir tablodan çekmek veya görüntü isleme ile alma ihtimalimiz olabilir
@@ -78,7 +81,9 @@ def update_mock_exam(
     exam = get_for_staff(session, user, mock_exam_id, for_update=True)
     if exam.status == ExamStatus.PUBLISHED:
         raise ConflictError(
-            "EXAM_ALREADY_PUBLISHED", "Results are published; the exam can no longer change", mock_exam_id=str(exam.id)
+            "EXAM_ALREADY_PUBLISHED",
+            "Results are published; the exam can no longer change",
+            mock_exam_id=str(exam.id),
         )
     fields = request.model_fields_set
     if "code" in fields:
@@ -130,7 +135,9 @@ def list_scannable(session: Session, user: CurrentUser, branch_id: uuid.UUID | N
     )
 
 
-def list_mock_exams( session: Session, user: CurrentUser, branch_id: uuid.UUID, status: ExamStatus | None) -> list[MockExam]:
+def list_mock_exams(
+    session: Session, user: CurrentUser, branch_id: uuid.UUID, status: ExamStatus | None
+) -> list[MockExam]:
     """Lists the exams of a branch, newest first, optionally filtered by status."""
     ensure_branch_staff(user, branch_id)
     statement = select(MockExam).where(MockExam.branch_id == branch_id)
@@ -139,7 +146,9 @@ def list_mock_exams( session: Session, user: CurrentUser, branch_id: uuid.UUID, 
     return list(session.scalars(statement.order_by(MockExam.exam_date.desc(), MockExam.created_at.desc())))
 
 
-def get_for_staff( session: Session, user: CurrentUser, mock_exam_id: uuid.UUID, *, for_update: bool = False) -> MockExam:
+def get_for_staff(
+    session: Session, user: CurrentUser, mock_exam_id: uuid.UUID, *, for_update: bool = False
+) -> MockExam:
     """Loads an exam and checks that the user is a teacher or admin of its branch.
 
     for_update=True locks the exam row until commit; every operation that rewrites results uses it.
@@ -149,11 +158,19 @@ def get_for_staff( session: Session, user: CurrentUser, mock_exam_id: uuid.UUID,
     return exam
 
 
-def publish(session: Session, user: CurrentUser, mock_exam_id: uuid.UUID, cache: ResultCache) -> MockExam:
+def publish(
+    session: Session,
+    user: CurrentUser,
+    mock_exam_id: uuid.UUID,
+    cache: ResultCache,
+    before_deadline: bool = False,
+) -> MockExam:
     """Announces the results of a PROCESSED exam.
 
-    Refused while the scan deadline is ahead or an import job is open. Sets PUBLISHED, writes ExamResultsPublished to the outbox, recomputes the students' weak topics
-    and clears the cached reports.
+    Refused while an import job is open, and while the scan deadline is ahead unless a super-admin
+    confirms publishing early (before_deadline): scanning then ends for the exam. Sets PUBLISHED,
+    writes ExamResultsPublished to the outbox, recomputes the students' weak topics and clears the
+    cached reports.
     """
     exam = get_for_staff(session, user, mock_exam_id, for_update=True)
     if exam.status == ExamStatus.PUBLISHED:
@@ -168,12 +185,14 @@ def publish(session: Session, user: CurrentUser, mock_exam_id: uuid.UUID, cache:
             status=exam.status.value,
         )
     # Publishing ends scanning; a student still allowed to scan would be left out of the results.
-    if exam.scan_deadline is not None and exam.scan_deadline > utcnow():
+    deadline_ahead = exam.scan_deadline is not None and exam.scan_deadline > utcnow()
+    if deadline_ahead and not (before_deadline and user.has_any_role(Role.SUPER_ADMIN)):
         raise ConflictError(
             "SCAN_DEADLINE_NOT_PASSED",
-            "Students can still scan their sheets; move the scan deadline to publish earlier",
+            "Students can still scan their sheets; only a super-admin may publish before the deadline",
             mock_exam_id=str(exam.id),
             scan_deadline=exam.scan_deadline.isoformat(),
+            before_deadline=before_deadline,
         )
     if imports_repo.has_open_jobs(session, exam.id):
         raise ConflictError(
@@ -204,6 +223,10 @@ def publish(session: Session, user: CurrentUser, mock_exam_id: uuid.UUID, cache:
     session.commit()
     cache.invalidate_exam(exam.id, exam.exam_type_id, student_ids)
     logger.info(
-        "mock_exam.published", mock_exam_id=str(exam.id), students=len(student_ids), published_by=str(user.id)
+        "mock_exam.published",
+        mock_exam_id=str(exam.id),
+        students=len(student_ids),
+        published_by=str(user.id),
+        before_deadline=deadline_ahead,
     )
     return exam

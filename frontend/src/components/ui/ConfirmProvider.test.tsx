@@ -69,3 +69,26 @@ describe("ConfirmProvider", () => {
     expect(onResult.mock.calls.every(([ok]) => ok === false)).toBe(true);
   });
 });
+
+it("shows a notice with a single, focused button", () => {
+  function Notice() {
+    const ask = useConfirm();
+    return (
+      <button
+        type="button"
+        onClick={() => void ask({ title: "Henüz değil", confirmLabel: "Tamam", notice: true })}
+      >
+        bilgi
+      </button>
+    );
+  }
+  render(
+    <ConfirmProvider>
+      <Notice />
+    </ConfirmProvider>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "bilgi" }));
+
+  expect(screen.queryByRole("button", { name: "Vazgeç" })).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Tamam" }));
+});

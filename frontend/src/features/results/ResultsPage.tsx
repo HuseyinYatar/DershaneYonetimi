@@ -1,12 +1,14 @@
+import { ScanLine } from "lucide-react";
 import { useState } from "react";
 import { Link, useParams } from "react-router";
 import { useExamTypes, useProgress, useStudentResults } from "@/api/queries/exam";
+import { useActor } from "@/auth/useActor";
 import { NetProgress } from "@/components/NetProgress";
 import { ScoreInline } from "@/components/ScoreInline";
 import { Card, CardHeader } from "@/components/ui/Card";
 import { EmptyState, QueryError } from "@/components/ui/EmptyState";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { SegButton } from "@/components/ui/Pill";
+import { PillLink, SegButton } from "@/components/ui/Pill";
 import { LineSkeleton } from "@/components/ui/ChartSkeletons";
 import { SkeletonRows } from "@/components/ui/Skeleton";
 import { TableHead, TableRow, Td, Th } from "@/components/ui/Table";
@@ -20,6 +22,8 @@ export function ResultsPage() {
   const results = useStudentResults(studentId);
   const examTypes = useExamTypes();
   const [picked, setPicked] = useState<string>();
+  // Teachers and guardians open this page too; only the student uploads their own sheet.
+  const ownPage = useActor()?.id === studentId;
 
   const list = results.data ?? [];
   // Exam types the student has results in, newest first; the switcher only shows for more than one.
@@ -32,6 +36,14 @@ export function ResultsPage() {
   return (
     <>
       <PageHeader eyebrow="Açıklanmış denemelerin" title="Denemeler" />
+      {ownPage && (
+        <div className="mt-4">
+          <PillLink to="/omr-scan">
+            <ScanLine size={14} strokeWidth={1.75} aria-hidden="true" />
+            Optik yükle
+          </PillLink>
+        </div>
+      )}
       <div className="mt-5 flex flex-col gap-4">
         <Card className="p-5">
           <CardHeader

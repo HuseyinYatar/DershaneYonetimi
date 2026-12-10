@@ -18,6 +18,14 @@ export function useExamTypes() {
   });
 }
 
+// Exams the student may upload an answer sheet for now: answer key ready, scan deadline ahead.
+export function useScannableExams() {
+  return useQuery({
+    queryKey: ["exam", "scannable"],
+    queryFn: () => unwrap(examApi.GET("/api/v1/mock-exams/scannable")),
+  });
+}
+
 const fetchStudentResults = (studentId: string) =>
   unwrap(
     examApi.GET("/api/v1/students/{student_id}/results", {
@@ -353,12 +361,13 @@ export function useUploadOpticalFile(mockExamId: string) {
   );
 }
 
+// beforeDeadline: a super-admin confirmed publishing while students may still scan their sheets.
 export function usePublishExam(mockExamId: string) {
   return useExamMutation(
-    () =>
+    ({ beforeDeadline = false }: { beforeDeadline?: boolean } = {}) =>
       unwrap(
         examApi.POST("/api/v1/mock-exams/{mock_exam_id}/publish", {
-          params: { path: { mock_exam_id: mockExamId } },
+          params: { path: { mock_exam_id: mockExamId }, query: { beforeDeadline } },
         }),
       ),
     "Sonuçlar açıklandı.",
