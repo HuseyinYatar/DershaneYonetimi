@@ -4,7 +4,7 @@
 name: messaging
 image:
   repository: 423082503744.dkr.ecr.eu-central-1.amazonaws.com/messaging
-  tag: 164d03d5a36ea60df6097251357423b98f095983
+  tag: 2c82bdcd31ac3443724a17a8c1c4c8a2bd04718b
 aws:
   roleArn: arn:aws:iam::423082503744:role/dershane-prod-messaging
 
