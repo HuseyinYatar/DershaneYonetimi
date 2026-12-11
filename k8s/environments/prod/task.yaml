@@ -27,7 +27,7 @@ cronJobs:
     args: ["--task.job=generate-assignments"]
   # Reminders before the deadline, then OVERDUE marking.
   - name: check-deadlines
-    schedule: "*/15 * * * *"
+    schedule: "0 0,6,12,18 * * *"
     args: ["--task.job=check-deadlines"]
 
 secretTemplates:
