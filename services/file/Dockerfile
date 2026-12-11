@@ -1,6 +1,7 @@
 # One image, two entrypoints:
 #   API:        uvicorn app.main:create_app --factory --host 0.0.0.0 --port 8000   (default)
 #   Migrations: alembic upgrade head   (Kubernetes Job / init container)
+#   Worker:     python -m app.worker   (confirms chat photos); cleanup: python -m app.cleanup (CronJob)
 # Uploads larger than 1 MB are spooled to /tmp while they are parsed; with a read-only root
 # filesystem in Kubernetes, /tmp needs an emptyDir.
 

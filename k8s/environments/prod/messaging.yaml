@@ -20,10 +20,14 @@ env:
   # ElastiCache speaks TLS and wants the AUTH token; Spring Boot reads both from these variables.
   REDIS_PORT: "6379"
   SPRING_DATA_REDIS_SSL_ENABLED: "true"
+  # Chat photos: stored in and read from the file service as messaging-service.
+  FILE_SERVICE_URL: http://file.dershane:8000
+  OIDC_TOKEN_URL: http://keycloak.dershane:8080/realms/dershane/protocol/openid-connect/token
 secretEnv:
   REDIS_HOST: { key: dershane/endpoints, property: redis_host }
   DB_PASSWORD: { key: dershane/db/messaging_service, property: password }
   SPRING_DATA_REDIS_PASSWORD: { key: dershane/redis, property: password }
+  FILE_CLIENT_SECRET: { key: dershane/keycloak/messaging-service-client, property: value }
 
 secretTemplates:
   # The database address comes from Secrets Manager (dershane/endpoints), not from Git.

@@ -44,6 +44,7 @@ class ArchitectureTest {
           .adapter("in", "..adapter.in..")
           .adapter("persistence", "..adapter.out.persistence..")
           .adapter("messaging", "..adapter.out.messaging..")
+          .adapter("filestorage", "..adapter.out.filestorage..")
           .withOptionalLayers(true);
 
   @ArchTest

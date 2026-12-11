@@ -3,7 +3,6 @@ package com.dershane.messagingservice.conversation.application.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -20,19 +19,14 @@ import com.dershane.messagingservice.conversation.application.port.out.SaveMessa
 import com.dershane.messagingservice.conversation.domain.Conversation;
 import com.dershane.messagingservice.conversation.domain.Message;
 import com.dershane.messagingservice.conversation.domain.MessageType;
-import com.dershane.messagingservice.directory.application.port.in.DirectoryEntryView;
-import com.dershane.messagingservice.directory.application.port.in.DirectoryRole;
-import com.dershane.messagingservice.directory.application.port.in.UserDirectoryQuery;
 import com.dershane.messagingservice.shared.application.Actor;
 import com.dershane.messagingservice.shared.application.event.IntegrationEvent;
 import com.dershane.messagingservice.shared.application.port.out.IntegrationEventPublisher;
 import com.dershane.messagingservice.shared.domain.DomainException;
-import com.dershane.messagingservice.shared.domain.ErrorCode;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -48,7 +42,6 @@ class SendMessageServiceTest {
   private static final Instant NOW = Instant.parse("2026-11-09T08:00:00Z");
 
   @Mock private ConversationAccess access;
-  @Mock private UserDirectoryQuery directory;
   @Mock private PresencePort presence;
   @Mock private MessageSequencePort sequence;
   @Mock private SaveMessagePort saveMessage;
@@ -69,7 +62,6 @@ class SendMessageServiceTest {
     service =
         new SendMessageService(
             access,
-            directory,
             presence,
             sequence,
             saveMessage,
@@ -79,14 +71,8 @@ class SendMessageServiceTest {
             new SimpleMeterRegistry(),
             Clock.fixed(NOW, ZoneOffset.UTC));
     when(access.requireParticipant(conversation.getId(), studentId)).thenReturn(conversation);
-    lenient().when(directory.find(teacherId)).thenReturn(Optional.of(entry(true)));
-    lenient().when(directory.find(studentId)).thenReturn(Optional.empty());
     lenient().when(sequence.nextSeq(conversation.getId(), NOW)).thenReturn(5L);
     lenient().when(saveMessage.save(any(Message.class))).thenAnswer(i -> i.getArgument(0));
-  }
-
-  private DirectoryEntryView entry(boolean active) {
-    return new DirectoryEntryView(teacherId, DirectoryRole.TEACHER, branchId, "T", "T", active);
   }
 
   private MessageView send() {
@@ -120,6 +106,22 @@ class SendMessageServiceTest {
   }
 
   @Test
+  void aPhotoMessageTellsTheFileServiceItsPhotoIsInUse() {
+    when(presence.isOnline(teacherId)).thenReturn(true);
+    UUID fileId = UUID.randomUUID();
+
+    MessageView sent =
+        service.send(
+            student, conversation.getId(), new SendMessageCommand(MessageType.PHOTO, null, fileId));
+
+    ArgumentCaptor<IntegrationEvent> event = ArgumentCaptor.forClass(IntegrationEvent.class);
+    verify(events).publish(event.capture());
+    assertThat(event.getValue())
+        .isEqualTo(
+            new IntegrationEvent.PhotoAttached(fileId, sent.id(), conversation.getId(), NOW));
+  }
+
+  @Test
   void anOnlineRecipientGetsNoEvent() {
     when(presence.isOnline(teacherId)).thenReturn(true);
 
@@ -141,29 +143,13 @@ class SendMessageServiceTest {
   }
 
   @Test
-  void aSenderWhoseAccountWasDeactivatedCannotWrite() {
-    when(directory.find(studentId))
-        .thenReturn(
-            Optional.of(
-                new DirectoryEntryView(
-                    studentId, DirectoryRole.STUDENT, branchId, "S", "S", false)));
+  void bothSidesAreCheckedForBeingActiveBeforeAnythingIsWritten() {
+    when(presence.isOnline(teacherId)).thenReturn(true);
 
-    assertThatExceptionOfType(DomainException.class)
-        .isThrownBy(this::send)
-        .extracting(DomainException::getErrorCode)
-        .isEqualTo(ErrorCode.ACCOUNT_INACTIVE);
-    verify(sequence, never()).nextSeq(eq(conversation.getId()), any());
-  }
+    send();
 
-  @Test
-  void aConversationWithAnInactiveUserIsReadOnly() {
-    when(directory.find(teacherId)).thenReturn(Optional.of(entry(false)));
-
-    assertThatExceptionOfType(DomainException.class)
-        .isThrownBy(this::send)
-        .extracting(DomainException::getErrorCode)
-        .isEqualTo(ErrorCode.PARTICIPANT_INACTIVE);
-    verify(sequence, never()).nextSeq(eq(conversation.getId()), any());
+    verify(access).requireActiveCaller(student);
+    verify(access).requireActiveRecipient(conversation.getId(), teacherId);
   }
 
   @Test
@@ -178,7 +164,7 @@ class SendMessageServiceTest {
                     conversation.getId(),
                     new SendMessageCommand(MessageType.TEXT, " ", null)))
         .extracting(DomainException::getErrorCode)
-        .isEqualTo(ErrorCode.EMPTY_MESSAGE);
+        .isEqualTo(com.dershane.messagingservice.shared.domain.ErrorCode.EMPTY_MESSAGE);
     verify(saveMessage, never()).save(any());
     verify(realtime, never()).publish(any());
   }

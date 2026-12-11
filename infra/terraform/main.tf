@@ -18,7 +18,7 @@ locals {
     messaging     = { publish = ["messaging"], consume = ["messaging-user-events"] }
     exam-analysis = { publish = ["exam-analysis"], consume = ["exam-analysis-user-events"], buckets = ["exam-analysis-optical-files"] }
     notification  = { consume = ["notification-queue"] }
-    file          = { buckets = ["file-uploads"] }
+    file          = { consume = ["file-messaging-events"], buckets = ["file-uploads"] }
     omr           = { publish = ["omr"] }
   }
 

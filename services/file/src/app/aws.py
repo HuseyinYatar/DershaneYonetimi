@@ -21,6 +21,10 @@ def _style(emulator_endpoint: str | None) -> str:
     return "path" if emulator_endpoint else "virtual"
 
 
+def create_sqs_client(settings: Settings) -> Any:
+    return boto3.client("sqs", endpoint_url=settings.aws_endpoint_url, region_name=settings.aws_region)
+
+
 def create_s3_client(settings: Settings) -> Any:
     """Client the service reads and writes with; AWS_ENDPOINT_URL is Floci locally, empty on AWS."""
     return _s3_client(settings, settings.aws_endpoint_url, _style(settings.aws_endpoint_url))

@@ -28,6 +28,16 @@ class Settings(BaseSettings):
     files_bucket: str = "file-uploads"
     download_url_ttl_seconds: int = 300
 
+    # Subscribed to PhotoAttached of messaging-events (infra/terraform). Empty: the worker consumes
+    # nothing, so do not run the cleanup job without it.
+    sqs_queue_name: str | None = "file-messaging-events"
+    sqs_max_messages: int = 10
+    sqs_wait_seconds: int = 10
+    worker_metrics_port: int = 9100
+    # An unconfirmed chat photo is deleted after this long. It must stay well above the longest an
+    # event can be delayed (outage, DLQ redrive), or photos that are in use are deleted.
+    pending_retention_days: int = 7
+
     max_image_bytes: int = 10 * MIB
     max_document_bytes: int = 20 * MIB
     # Photos are re-encoded; a longer edge is scaled down to this many pixels.
@@ -49,7 +59,9 @@ class Settings(BaseSettings):
     # Exporter endpoint and headers come from the standard OTEL_EXPORTER_OTLP_* variables.
     otel_enabled: bool = False
 
-    @field_validator("aws_endpoint_url", "s3_public_endpoint_url", "oidc_audience", mode="before")
+    @field_validator(
+        "aws_endpoint_url", "s3_public_endpoint_url", "sqs_queue_name", "oidc_audience", mode="before"
+    )
     @classmethod
     def _empty_string_is_none(cls, value: object) -> object:
         return None if value == "" else value

@@ -1,12 +1,14 @@
 import { Ellipsis, LogOut, Settings, type LucideIcon } from "lucide-react";
 import { useState } from "react";
 import { Link, NavLink, Outlet } from "react-router";
+import { useUnreadMessages } from "@/api/queries/messaging";
 import { useUnreadCount } from "@/api/queries/notification";
 import { useActor } from "@/auth/useActor";
 import { useLogout } from "@/auth/useLogout";
 import { ChildSwitcher, useSelectedChildId } from "@/components/ChildSwitcher";
 import { StudentRouteGuard } from "@/components/StudentRouteGuard";
 import { cn } from "@/lib/utils";
+import { ChatRealtime } from "./ChatRealtime";
 import { HeaderActions } from "./HeaderActions";
 import { navForRoles, type NavItem } from "./nav";
 
@@ -22,7 +24,7 @@ function CountBadge({ count }: { count: number }) {
   );
 }
 
-function SideNavLink({ item, unread }: { item: NavItem; unread: number }) {
+function SideNavLink({ item, count }: { item: NavItem; count: number }) {
   return (
     <NavLink
       to={item.to}
@@ -32,7 +34,7 @@ function SideNavLink({ item, unread }: { item: NavItem; unread: number }) {
     >
       <item.icon size={18} strokeWidth={1.5} aria-hidden="true" />
       <span className="md:max-lg:hidden">{item.label}</span>
-      {item.badge && <CountBadge count={unread} />}
+      <CountBadge count={count} />
     </NavLink>
   );
 }
@@ -69,11 +71,11 @@ function Logo({ size = 36 }: { size?: number }) {
 
 function TabBar({
   items,
-  unread,
+  countFor,
   onLogout,
 }: {
   items: NavItem[];
-  unread: number;
+  countFor: (item: NavItem) => number;
   onLogout: () => void;
 }) {
   const [moreOpen, setMoreOpen] = useState(false);
@@ -91,7 +93,7 @@ function TabBar({
             <Link key={item.to} to={item.to} role="menuitem" onClick={close} className={SIDE_LINK}>
               <item.icon size={18} strokeWidth={1.5} aria-hidden="true" />
               {item.label}
-              {item.badge && <CountBadge count={unread} />}
+              <CountBadge count={countFor(item)} />
             </Link>
           ))}
           <Link to="/settings" role="menuitem" onClick={close} className={SIDE_LINK}>
@@ -160,6 +162,11 @@ export function AppShell() {
   // Students and guardians are notified; teachers and admins are not.
   const notified = !!actor?.roles.some((role) => role === "student" || role === "guardian");
   const unread = useUnreadCount(notified).data ?? 0;
+  // Students and teachers chat; the socket and the unread count exist only for them.
+  const chats = !!actor?.roles.some((role) => role === "student" || role === "teacher");
+  const unreadMessages = useUnreadMessages(chats);
+  const countFor = (item: NavItem) =>
+    item.badge ? unread : item.messageBadge ? unreadMessages : 0;
   const childId = useSelectedChildId();
   const items = actor ? navForRoles(actor.roles, actor.id, childId) : [];
   const home = actor && items.length > 0 ? items[0].to : "/";
@@ -181,7 +188,7 @@ export function AppShell() {
             </Link>
             <nav aria-label="Ana menü" className="flex flex-col gap-1">
               {items.map((item) => (
-                <SideNavLink key={item.to} item={item} unread={unread} />
+                <SideNavLink key={item.to} item={item} count={countFor(item)} />
               ))}
             </nav>
             <div className="mt-auto flex flex-col gap-1 border-t border-line pt-4">
@@ -204,7 +211,8 @@ export function AppShell() {
           </StudentRouteGuard>
         </main>
       </div>
-      {items.length > 0 && <TabBar items={items} unread={unread} onLogout={logout} />}
+      {items.length > 0 && <TabBar items={items} countFor={countFor} onLogout={logout} />}
+      {actor && chats && <ChatRealtime myId={actor.id} />}
     </div>
   );
 }

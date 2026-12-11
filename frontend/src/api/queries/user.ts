@@ -72,6 +72,17 @@ export function useClassroomStudents(classroomId: string | undefined) {
   return useQuery({ ...classroomStudentsQuery(classroomId ?? ""), enabled: !!classroomId });
 }
 
+// Current students of several classrooms at once (shares the cache of useClassroomStudents).
+export function useClassroomsStudents(classroomIds: string[]) {
+  return useQueries({
+    queries: classroomIds.map(classroomStudentsQuery),
+    combine: (results) => ({
+      pending: results.some((r) => r.isPending),
+      byClassroom: new Map(classroomIds.map((id, i) => [id, results[i].data ?? []])),
+    }),
+  });
+}
+
 // studentId -> "First Last" across the teacher's classrooms (assignments only carry student ids).
 export function useMyStudentNames() {
   const classrooms = useMyClassrooms();

@@ -289,7 +289,7 @@ class TestOpticalSheet:
 
 
 class TestMessagePhoto:
-    def test_messaging_stores_a_photo_and_gets_it_back_with_its_viewers(self, api: Api) -> None:
+    def test_messaging_stores_a_photo_and_gets_it_back_with_its_viewers(self, api: Api, db_session) -> None:
         messaging = api.service(MESSAGING_SERVICE, "messaging-service")
         file_id = uuid.uuid4()
 
@@ -297,6 +297,8 @@ class TestMessagePhoto:
 
         assert stored.status_code == 201
         assert stored.json()["id"] == str(file_id)
+        # Waits for the PhotoAttached event.
+        assert db_session.get(StoredFile, file_id).status == "PENDING"
         content = api.client.get(f"/api/v1/files/{file_id}/content", headers=messaging)
         assert content.status_code == 200
         assert content.headers["content-type"] == "image/png"

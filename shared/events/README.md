@@ -80,4 +80,5 @@ shared/events/
 | `TaskOverdue` | task | notification | The due time passed without a submission |
 | `SubmissionGraded` | task | notification | A submission was evaluated (or evaluated again) |
 | `NewMessage` | messaging | none (deliberately not consumed, see CLAUDE.md) | A message arrived for a recipient with no open WebSocket (one event per message) |
+| `PhotoAttached` | messaging | file (confirms the file; unconfirmed chat photos are deleted after 7 days) | A photo message was committed (same transaction as the message) |
 | `OmrResultReady` | omr | exam-analysis | A student's phone scan was read; the result line is in the file service as `OMR_RESULT` (`resultFileId`) |

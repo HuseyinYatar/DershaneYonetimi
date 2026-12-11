@@ -48,6 +48,8 @@ public class ConversationQueryAdapter implements ConversationQueryPort {
   // The role comes from the conversation itself, so it is known even if the user copy is missing.
   private static final String VIEW_SQL =
       "select c.id, c.last_seq, c.last_message_at, p.last_read_seq,"
+          + " (select q.last_read_seq from conversation_participant q"
+          + "    where q.conversation_id = c.id and q.user_id <> :me) as other_last_read_seq,"
           + " (select count(*) from message m where m.conversation_id = c.id"
           + "    and m.seq > p.last_read_seq and m.sender_id <> :me and not m.deleted) as unread,"
           + " case when c.student_id = :me then c.teacher_id else c.student_id end as other_id,"
@@ -320,6 +322,7 @@ public class ConversationQueryAdapter implements ConversationQueryPort {
         other,
         rs.getLong("last_seq"),
         rs.getLong("last_read_seq"),
+        rs.getLong("other_last_read_seq"),
         rs.getLong("unread"),
         instant(rs, "last_message_at"),
         last);

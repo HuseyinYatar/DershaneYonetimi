@@ -27,7 +27,7 @@ from app.files.inspection import ImageLimits, detect_kind, sanitize_image
 from app.files.rules import RECIPIENT_FIELDS, RULES, PurposeRule
 from app.files.storage import FileStorage
 from app.models import FileAccess, StoredFile
-from app.models.enums import FileKind, FilePurpose
+from app.models.enums import FileKind, FilePurpose, FileStatus
 from app.observability.metrics import APPLICATION, FILE_READS, FILE_UPLOAD_BYTES, FILE_UPLOADS
 
 logger = structlog.get_logger(__name__)
@@ -165,6 +165,8 @@ def _store(
         file_name=_clean_file_name(command.file_name, kind),
         source_sha256=checked.source_sha256,
         idempotency_key=command.idempotency_key,
+        # Confirmed by the PhotoAttached event; deleted by the cleanup job if that never comes.
+        status=FileStatus.PENDING if command.purpose is FilePurpose.MESSAGE_PHOTO else FileStatus.CONFIRMED,
     )
     try:
         session.add(stored)

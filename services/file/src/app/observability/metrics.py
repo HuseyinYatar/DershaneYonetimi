@@ -21,6 +21,8 @@ FILE_UPLOAD_BYTES = Histogram(
     ["application", "purpose"],
     buckets=(64 * 1024, 256 * 1024, 1024**2, 2 * 1024**2, 5 * 1024**2, 10 * 1024**2, 20 * 1024**2),
 )
+# outcome: confirmed / unknown_file / skipped / invalid / failed
+FILE_EVENTS = Counter("file_events_consumed_total", "Consumed events by outcome", ["application", "outcome"])
 # access: download_url (browser) / content (services)
 FILE_READS = Counter(
     "file_reads_total", "Files handed out by purpose and access", ["application", "purpose", "access"]

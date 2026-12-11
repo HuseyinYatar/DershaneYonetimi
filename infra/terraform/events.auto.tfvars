@@ -46,4 +46,9 @@ subscriptions = {
     topic       = "user"
     event_types = ["UserUpdated"]
   }]
+  # Confirms chat photos; unconfirmed ones are deleted by the file service after 7 days.
+  "file-messaging-events" = [{
+    topic       = "messaging"
+    event_types = ["PhotoAttached"]
+  }]
 }

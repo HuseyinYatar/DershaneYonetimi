@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.dershane.messagingservice.shared.application.event.EventType;
 import com.dershane.messagingservice.shared.application.event.IntegrationEvent;
 import com.dershane.messagingservice.shared.application.event.IntegrationEvent.NewMessage;
+import com.dershane.messagingservice.shared.application.event.IntegrationEvent.PhotoAttached;
 import com.networknt.schema.Error;
 import com.networknt.schema.Schema;
 import com.networknt.schema.SchemaRegistry;
@@ -41,7 +42,9 @@ class EventSchemaContractTest {
       SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12);
 
   static Stream<IntegrationEvent> sampleEvents() {
-    return Stream.of(new NewMessage(ID, ID, ID, ID, Instant.parse("2026-11-10T14:00:00Z")));
+    return Stream.of(
+        new NewMessage(ID, ID, ID, ID, Instant.parse("2026-11-10T14:00:00Z")),
+        new PhotoAttached(ID, ID, ID, Instant.parse("2026-11-10T14:00:00Z")));
   }
 
   @ParameterizedTest

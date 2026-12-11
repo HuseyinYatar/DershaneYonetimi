@@ -3,9 +3,17 @@ package com.dershane.messagingservice;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.dershane.messagingservice.conversation.application.port.out.PhotoStoragePort;
+import com.dershane.messagingservice.shared.domain.DomainException;
+import com.dershane.messagingservice.shared.domain.ErrorCode;
 import com.dershane.messagingservice.support.EventQueue;
 import com.dershane.messagingservice.support.TestContainers;
 import java.time.Duration;
@@ -14,6 +22,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
@@ -27,6 +36,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.core.io.ByteArrayResource;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
@@ -38,6 +48,8 @@ import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
@@ -86,6 +98,7 @@ class MessagingServiceIT {
   }
 
   @MockitoBean private JwtDecoder jwtDecoder;
+  @MockitoBean private PhotoStoragePort photoStorage;
   @Autowired private JdbcTemplate jdbc;
   @Autowired private StringRedisTemplate redis;
   @LocalServerPort private int port;
@@ -161,7 +174,7 @@ class MessagingServiceIT {
   @Test
   void aRepeatedSendWithTheSameIdempotencyKeyCreatesOneMessage() {
     String conversationId = conversation();
-    Map<String, Object> body = Map.of("type", "TEXT", "content", "once");
+    Map<String, Object> body = Map.of("content", "once");
 
     ResponseEntity<JsonNode> first =
         call(
@@ -181,6 +194,132 @@ class MessagingServiceIT {
     assertThat(second.getBody().get("id").asString())
         .isEqualTo(first.getBody().get("id").asString());
     assertThat(messages(conversationId, "")).hasSize(1);
+  }
+
+  // ---------------------------------------------------------------- photos
+
+  @Test
+  void aPhotoIsStoredForBothParticipantsAndOnlyTheyCanReadItBack() {
+    fakeFileService();
+    String conversationId = conversation();
+    byte[] bytes = {1, 2, 3, 4};
+
+    ResponseEntity<JsonNode> sent = sendPhoto(student(), conversationId, bytes, "question 7", null);
+
+    assertThat(sent.getStatusCode().value()).isEqualTo(201);
+    JsonNode message = sent.getBody();
+    assertThat(message.get("type").asString()).isEqualTo("PHOTO");
+    assertThat(message.get("content").asString()).isEqualTo("question 7");
+    verify(photoStorage)
+        .store(
+            UUID.fromString(message.get("fileId").asString()), bytes, Set.of(studentId, teacherId));
+    String photoPath =
+        "/api/v1/conversations/"
+            + conversationId
+            + "/messages/"
+            + message.get("id").asString()
+            + "/photo";
+
+    ResponseEntity<byte[]> read = download(teacher(), photoPath);
+    assertThat(read.getStatusCode().value()).isEqualTo(200);
+    assertThat(read.getBody()).isEqualTo(bytes);
+    assertThat(read.getHeaders().getContentType()).isEqualTo(MediaType.IMAGE_PNG);
+    assertThat(read.getHeaders().getCacheControl()).isEqualTo("no-store");
+    assertThat(read.getHeaders().getFirst("X-Content-Type-Options")).isEqualTo("nosniff");
+    assertThat(
+            jdbc.queryForObject(
+                "select payload->'data'->>'fileId' from outbox_event"
+                    + " where event_type = 'PhotoAttached' and payload->'data'->>'messageId' = ?",
+                String.class,
+                message.get("id").asString()))
+        .as("the file service is told the photo belongs to a message")
+        .isEqualTo(message.get("fileId").asString());
+
+    ResponseEntity<JsonNode> stranger =
+        call("GET", photoPath, token(UUID.randomUUID(), "student"), null, null);
+    assertThat(stranger.getStatusCode().value()).isEqualTo(403);
+
+    call(
+        "DELETE",
+        "/api/v1/conversations/" + conversationId + "/messages/" + message.get("id").asString(),
+        student(),
+        null,
+        null);
+    ResponseEntity<JsonNode> afterDelete = call("GET", photoPath, student(), null, null);
+    assertThat(afterDelete.getStatusCode().value()).isEqualTo(404);
+    assertThat(afterDelete.getBody().get("errorCode").asString()).isEqualTo("PHOTO_NOT_FOUND");
+  }
+
+  @Test
+  void aRepeatedPhotoSendWithTheSameKeyCreatesOneMessageButAnotherPhotoIsRefused() {
+    fakeFileService();
+    String conversationId = conversation();
+
+    ResponseEntity<JsonNode> first =
+        sendPhoto(student(), conversationId, new byte[] {1, 2}, "c", "photo-key");
+    ResponseEntity<JsonNode> again =
+        sendPhoto(student(), conversationId, new byte[] {1, 2}, "c", "photo-key");
+    ResponseEntity<JsonNode> other =
+        sendPhoto(student(), conversationId, new byte[] {9, 9}, "c", "photo-key");
+
+    assertThat(again.getBody().get("id").asString())
+        .isEqualTo(first.getBody().get("id").asString());
+    assertThat(other.getStatusCode().value()).isEqualTo(422);
+    assertThat(other.getBody().get("errorCode").asString()).isEqualTo("IDEMPOTENCY_KEY_REUSED");
+    assertThat(messages(conversationId, "")).hasSize(1);
+  }
+
+  @Test
+  void aPhotoOverTheLimitGetsAnErrorNotAConnectionReset() {
+    String conversationId = conversation();
+
+    ResponseEntity<JsonNode> response =
+        sendPhoto(student(), conversationId, new byte[10 * 1024 * 1024 + 1], null, null);
+
+    assertThat(response.getStatusCode().value()).isEqualTo(422);
+    assertThat(response.getBody().get("errorCode").asString()).isEqualTo("PHOTO_TOO_LARGE");
+    verifyNoInteractions(photoStorage);
+  }
+
+  @Test
+  void anUnavailableFileServiceFailsThePhotoButNotTextChat() {
+    doThrow(new DomainException(ErrorCode.FILE_SERVICE_UNAVAILABLE))
+        .when(photoStorage)
+        .store(any(), any(), any());
+    String conversationId = conversation();
+
+    ResponseEntity<JsonNode> photo =
+        sendPhoto(student(), conversationId, new byte[] {1}, null, null);
+
+    assertThat(photo.getStatusCode().value()).isEqualTo(503);
+    assertThat(
+            jdbc.queryForObject(
+                "select count(*) from outbox_event where event_type = 'PhotoAttached'"
+                    + " and payload->'data'->>'conversationId' = ?",
+                Integer.class,
+                conversationId))
+        .as("no message, so no photo is confirmed")
+        .isZero();
+    assertThat(send(student(), conversationId, "text still works").getStatusCode().value())
+        .isEqualTo(201);
+    assertThat(messages(conversationId, "")).hasSize(1);
+  }
+
+  /** An in-memory file service. */
+  private void fakeFileService() {
+    Map<UUID, byte[]> files = new ConcurrentHashMap<>();
+    doAnswer(
+            invocation -> {
+              files.put(invocation.getArgument(0), invocation.getArgument(1));
+              return null;
+            })
+        .when(photoStorage)
+        .store(any(), any(), any());
+    when(photoStorage.load(any()))
+        .thenAnswer(
+            invocation ->
+                Optional.ofNullable(files.get(invocation.<UUID>getArgument(0)))
+                    .map(bytes -> new PhotoStoragePort.StoredPhoto(bytes, "image/png")));
   }
 
   // ---------------------------------------------------------------- sequence and sync
@@ -328,6 +467,9 @@ class MessagingServiceIT {
     assertThat(senderView.get("lastReadSeq").asLong())
         .as("the sender has read their own")
         .isEqualTo(2);
+    assertThat(senderView.get("otherLastReadSeq").asLong())
+        .as("the sender sees how far the teacher has read")
+        .isEqualTo(1);
   }
 
   // ---------------------------------------------------------------- NewMessage event
@@ -604,8 +746,52 @@ class MessagingServiceIT {
         "POST",
         "/api/v1/conversations/" + conversationId + "/messages",
         token,
-        Map.of("type", "TEXT", "content", text),
+        Map.of("content", text),
         null);
+  }
+
+  private ResponseEntity<JsonNode> sendPhoto(
+      String token, String conversationId, byte[] bytes, String caption, String idempotencyKey) {
+    MultiValueMap<String, Object> form = new LinkedMultiValueMap<>();
+    form.add(
+        "file",
+        new ByteArrayResource(bytes) {
+          @Override
+          public String getFilename() {
+            return "photo.png";
+          }
+        });
+    if (caption != null) {
+      form.add("content", caption);
+    }
+    RestClient.RequestBodySpec request =
+        RestClient.builder()
+            .baseUrl("http://localhost:" + port)
+            .defaultStatusHandler(status -> true, (req, response) -> {})
+            .build()
+            .post()
+            .uri("/api/v1/conversations/" + conversationId + "/messages/photo")
+            .header("Authorization", "Bearer " + token);
+    if (idempotencyKey != null) {
+      request.header("Idempotency-Key", idempotencyKey);
+    }
+    return request
+        .contentType(MediaType.MULTIPART_FORM_DATA)
+        .body(form)
+        .retrieve()
+        .toEntity(JsonNode.class);
+  }
+
+  private ResponseEntity<byte[]> download(String token, String path) {
+    return RestClient.builder()
+        .baseUrl("http://localhost:" + port)
+        .defaultStatusHandler(status -> true, (req, response) -> {})
+        .build()
+        .get()
+        .uri(path)
+        .header("Authorization", "Bearer " + token)
+        .retrieve()
+        .toEntity(byte[].class);
   }
 
   private List<JsonNode> messages(String conversationId, String query) {

@@ -22,9 +22,20 @@ export interface NavItem {
   tab: boolean;
   // Carries the unread-notification count.
   badge?: boolean;
+  // Carries the unread-message count.
+  messageBadge?: boolean;
   // Active on sub-routes too (results/:id under Denemeler), not only on the exact path.
   prefix?: boolean;
 }
+
+const MESSAGES: NavItem = {
+  label: "Mesajlar",
+  to: "/messages",
+  icon: MessageCircle,
+  tab: false,
+  prefix: true,
+  messageBadge: true,
+};
 
 // Menu only; the services decide what a role may actually do. `childId` is the guardian's selected
 // child (see useSelectedChildId); a guardian without one gets the notifications only.
@@ -42,6 +53,7 @@ export function navForRoles(roles: Role[], userId: string, childId?: string): Na
         ? [
             { label: "Öğretmen özeti", to: "/overview", icon: LayoutDashboard, tab: false },
             { label: "Görevler", to: "/given-tasks", icon: ListChecks, tab: false, prefix: true },
+            MESSAGES,
           ]
         : []),
     ];
@@ -53,7 +65,7 @@ export function navForRoles(roles: Role[], userId: string, childId?: string): Na
       { label: "Görevler", to: "/given-tasks", icon: ListChecks, tab: true, prefix: true },
       { label: "Sınıflarım", to: "/classrooms", icon: School, tab: true, prefix: true },
       { label: "Denemeler", to: "/exams", icon: FileText, tab: false, prefix: true },
-      { label: "Mesajlar", to: "/messages", icon: MessageCircle, tab: false },
+      MESSAGES,
     ];
   }
   if (roles.includes("guardian") && !roles.includes("student")) {
@@ -89,7 +101,7 @@ export function navForRoles(roles: Role[], userId: string, childId?: string): Na
     { label: "Optik yükle", to: "/omr-scan", icon: ScanLine, tab: false },
     { label: "Görevlerim", to: "/tasks", icon: ListChecks, tab: true, prefix: true },
     { label: "Yoklama", to: "/attendance", icon: CalendarCheck, tab: true },
-    { label: "Mesajlar", to: "/messages", icon: MessageCircle, tab: false },
+    MESSAGES,
     { label: "Bildirimler", to: "/notifications", icon: Bell, tab: false, badge: true },
   ];
 }

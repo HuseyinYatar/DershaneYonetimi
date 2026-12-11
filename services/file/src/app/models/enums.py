@@ -27,6 +27,13 @@ class FilePurpose(StrEnum):
     MESSAGE_PHOTO = "MESSAGE_PHOTO"
 
 
+class FileStatus(StrEnum):
+    # A chat photo the messaging service stored but has not yet reported as part of a message.
+    PENDING = "PENDING"
+    # In use. Every other purpose starts here.
+    CONFIRMED = "CONFIRMED"
+
+
 class FileKind(StrEnum):
     """Detected from the file's first bytes, never from the client's Content-Type."""
 

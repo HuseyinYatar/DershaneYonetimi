@@ -2,7 +2,8 @@ package com.dershane.messagingservice.shared.application.event;
 
 /** Event names on the wire (English PascalCase, see shared/events). */
 public enum EventType {
-  NEW_MESSAGE("NewMessage");
+  NEW_MESSAGE("NewMessage"),
+  PHOTO_ATTACHED("PhotoAttached");
 
   private final String eventName;
 
