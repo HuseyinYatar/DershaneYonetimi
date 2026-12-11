@@ -575,6 +575,60 @@ async function seedAytExams(admin, ctx) {
   }
 }
 
+// --- 3c. Exams open for the optical photo upload (omr) ------------------------------------------------
+// Answer key loaded, scan deadline a week ahead, not published: students see them under "Optik yükle".
+// The keys are fixed so the sample sheet photos of the demo score as they were marked.
+const SCAN_EXAMS = [
+  {
+    name: 'Optik Demo TYT', type: 'TYT', sections: SECTIONS,
+    key: 'ACEEABEEEDEEDEDBAEAACADADCBDCCCDEACAEECCDBECACCDDADEEDADEEDDECDEDEEAEBBAEAEDDBDBADDECEDCEEDDDBCCAABEDEDCBCDDEDDEACCDADEC',
+  },
+  {
+    name: 'Optik Demo AYT', type: 'AYT', sections: AYT_SECTIONS,
+    key: 'DBDDACDCABDBDAAADEEAEBBAEAECCBACEEDBEBDEBEECADBBECEDDBEBDAADAACCAAEDCCDCADDEEBBEEBDECDEBAEDABBAEADBDABEBEBBBDCDEDADCBCBCDDDCDBCEDDAEECABBAADCDEBACBCEEEBAECEEBEC',
+  },
+];
+
+async function seedScanExams(admin, ctx) {
+  step('Exams open for optical upload');
+  const { branch } = ctx;
+  const types = await api(admin, 'GET', '/exam-types');
+  const list = rowsOf(await api(admin, 'GET', `/mock-exams?branchId=${branch.id}`));
+  const scanDeadline = `${ymd(addDays(today, 7))}T23:59:00+03:00`;
+  for (const def of SCAN_EXAMS) {
+    const type = types.find((t) => t.code === def.type);
+    let exam = list.find((x) => x.name === def.name);
+    if (!exam) {
+      exam = await api(admin, 'POST', '/mock-exams', {
+        examTypeId: type.id, name: def.name, publisher: 'Örnek Yayınları', examDate: ymd(today), branchId: branch.id,
+        scoringSource: 'INSTITUTIONAL', scanDeadline,
+      });
+      log(`created ${def.name} (scan deadline ${scanDeadline})`);
+    }
+    if (exam.status !== 'DRAFT') {
+      log(`${def.name}: answer key already loaded (${exam.status})`);
+      continue;
+    }
+    const { leaves, subjectId } = await catalogOf(admin, type);
+    const items = [];
+    let qNo = 0;
+    for (const [code, count] of def.sections) {
+      for (let i = 0; i < count; i++) {
+        const correctAnswer = def.key[qNo];
+        qNo++;
+        const topic = leaves[code][i % leaves[code].length];
+        // The ProNET form has booklets A-D.
+        for (const booklet of 'ABCD') {
+          items.push({ booklet, questionNo: qNo, subjectId: subjectId[code], topicId: topic.id, correctAnswer });
+        }
+      }
+    }
+    if (qNo !== def.key.length) throw new Error(`${def.name}: key has ${def.key.length} answers, sections ${qNo}`);
+    await api(admin, 'PUT', `/mock-exams/${exam.id}/answer-key`, { items });
+    log(`${def.name}: answer key uploaded (${qNo} questions)`);
+  }
+}
+
 // --- 4. attendance ----------------------------------------------------------------------------------
 const TIMES = ['16:00:00', '17:30:00'];
 
@@ -779,6 +833,7 @@ async function main() {
   await waitForReplicas(await login(ADMIN.user, ADMIN.password), ctx);
   await seedExams(await login(ADMIN.user, ADMIN.password), ctx);
   await seedAytExams(await login(ADMIN.user, ADMIN.password), ctx);
+  await seedScanExams(await login(ADMIN.user, ADMIN.password), ctx);
   await seedAttendance(await login(ADMIN.user, ADMIN.password), ctx);
   await seedTasks(ctx);
 
